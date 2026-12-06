@@ -131,6 +131,20 @@
   <button id="teach-skip" class="quiet"></button>
 </dialog>
 
+<dialog id="hear" aria-labelledby="hear-title">
+  <form method="dialog"><button class="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></form>
+  <h3 id="hear-title"></h3>
+  <p id="hear-text" class="help" aria-live="polite"></p>
+  <div id="hear-live">
+    <p id="hear-time"></p>
+    <div class="wide-meter"><i id="hear-meter"></i></div>
+  </div>
+  <label id="hear-name" class="choice"><span>Name of the song</span><input id="song-name" maxlength="80" autocomplete="off"></label>
+  <button id="hear-go" class="main"></button>
+  <button id="hear-file" class="second">Use a recording on this phone</button>
+</dialog>
+<input type="file" id="sound-file" accept="audio/*,.mp3,.m4a,.wav" hidden>
+
 <dialog id="fetch" aria-labelledby="fetch-title">
   <form method="dialog"><button class="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></form>
   <h3 id="fetch-title">Get it from MuseScore</h3>

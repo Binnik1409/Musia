@@ -1,0 +1,13 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Chords by ear</title>
+<h1>Chords by ear</h1>
+<p>How much of each made-up song got the right chord.</p>
+<pre></pre>
+<script type="module">
+const seeds = (new URLSearchParams(location.search).get('seeds') ?? '1,2').split(',').map(Number);
+import { SONGS, judge } from './songs-test.js';
+window.rows = [];
+for (const seed of seeds) for (const s of SONGS) { const r = await judge(s, seed); rows.push(r); document.querySelector('pre').append(JSON.stringify(r) + '\n'); }
+document.title = 'Done';
+</script>

@@ -264,6 +264,8 @@ export class SheetView {
     const { staves, bars } = this.music;
     let y = 0;
     const extra = this.options.names ? 1.3 * this.#maxChord() : this.options.fingers && this.#hasFingers() ? 1.4 : 0;
+    const roof = this.music.score.chords ? 2.4 : 0; // room for the names of the chords
+    y += roof;
     const offsets = staves.map((s) => {
       const isLower = s.hand === 'L';
       y += -s.top + (isLower ? 0.6 : extra);
@@ -454,6 +456,12 @@ export class SheetView {
     const { offsets } = this.layout;
     const { staves } = this.music;
     const { b } = p;
+    for (const c of this.music.score.chords ?? []) {
+      if (c.tick < b.start || c.tick >= b.start + b.len) continue;
+      ctx.fillStyle = theme.ink;
+      ctx.font = '700 2.1px system-ui, sans-serif';
+      ctx.fillText(c.name, ox + this.#colX(p, sys, c.tick), y0 + 1.9);
+    }
     const right = ox + p.x + b.head + b.body * sys.stretch;
     const top = y0 + offsets[0], bot = y0 + offsets.at(-1) + 4;
     ctx.fillStyle = theme.staff;

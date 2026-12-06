@@ -41,6 +41,8 @@ Drag the music to look around. It goes back to your place after a moment, unless
 
 Search for a song under **Music** and tap **Find on MuseScore** to get it from there with your own account. Musia waits with the next step while you download it.
 
+**Learn the chords by listening** makes a practice from a recording: play the song near the phone, or choose a sound file. Musia finds the beat and the major and minor chords. It doesn't write down the melody, and real songs won't come out perfectly.
+
 **Music → Add music file** takes `.mid`, `.musicxml`, `.xml` and `.mxl`. MusicXML gives the best sheet music, because MIDI files don't contain note spelling or fingering, and sometimes not which hand plays what.
 
 ## For developers
@@ -50,6 +52,7 @@ Plain HTML, CSS and JavaScript with no build step.
 - `python tests/serve.py`, then open http://localhost:8123 (tests at `/tests/tests.html`)
 - `js/library.js` holds the built-in pieces in a short text notation, described in `js/model.js`
 - `tests/bench.html` measures the listening on simulated instruments; run it after changing `js/detector.js`, `js/instrument.js` or `js/lesson.js`
+- `tests/songs.html` measures how well chords are found in made-up songs
 - `tests/fake-mic.js` lets you try the app without a piano
 - `songs.json`, the list of online songs, is made by `tools/make-songs.py`
 - New files must be added to the list in `sw.js` to work offline

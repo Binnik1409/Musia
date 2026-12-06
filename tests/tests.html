@@ -12,6 +12,8 @@ import { Detector } from '../js/detector.js';
 import { engrave } from '../js/sheet.js';
 import { studio } from './sounds.js';
 import { teach } from './bench.js';
+import { SONGS, judge } from './songs-test.js';
+import { Recording, findChords } from '../js/chords.js';
 import { catalogue } from '../js/songs.js';
 
 const out = [];
@@ -209,6 +211,19 @@ await test('the list of online songs is in order', async () => {
   const all = await catalogue();
   if (all.length < 1000 || all.some((s) => !s.title || !s.composer || !/^[\w./@-]+$/.test(s.source + s.path))) throw new Error('bad entry');
   eq(new Set(all.map((s) => s.id)).size, all.length, 'unique ids');
+});
+
+await test('works out the chords of a song', async () => {
+  for (const name of ['Minor key, flat keys', 'Waltz']) {
+    const song = SONGS.find((s) => s.name === name), r = await judge({ ...song, times: 4 });
+    if (r.right < 90 || r.meter[0] !== String(song.meter ?? 4)) throw new Error(JSON.stringify(r));
+    eq(r.start.split(' ').slice(0, 4).join(' ').replaceAll('♭', 'b'), song.bars);
+  }
+  const quiet = new Recording(48000);
+  quiet.process(new Float32Array(48000 * 20).map(() => (Math.random() - 0.5) * 0.001));
+  await findChords(quiet.samples(), quiet.sr);
+  const silent = await findChords(new Float32Array(12000 * 20), 12000);
+  if (silent?.chords.some((c) => c < 24)) throw new Error('heard chords in silence');
 });
 
 const failed = out.filter((x) => !x).length;

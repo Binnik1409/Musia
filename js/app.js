@@ -5,6 +5,7 @@ import { chosenNotes, measureAt, midiName } from './model.js';
 import { Session } from './engine.js';
 import { Mic, Synth } from './audio.js';
 import { LESSON, Teacher } from './lesson.js';
+import { CHORDS, Recording, chordScore, findChords } from './chords.js';
 import { catalogue, download, matches, plain } from './songs.js';
 import { SheetView } from './sheet.js';
 import { FallingView } from './falling.js';
@@ -180,7 +181,9 @@ function addOwn(title, wanted = '') {
   find.onclick = () => openFetch(wanted);
   const pick = el('button', 'second', 'Add music file');
   pick.onclick = () => { wantedSong = ''; $('file').click(); };
-  row.append(find, pick);
+  const ear = el('button', 'second', 'Learn the chords by listening');
+  ear.onclick = () => openHear(wanted);
+  row.append(find, ear, pick);
   box.append(row);
   $('list').append(box);
 }
@@ -338,6 +341,117 @@ $('file').onchange = async (e) => {
   openTab('music');
   toast(`Added ${ids.length} songs`);
 };
+
+// ---------- Chords by listening ----------
+
+const LONGEST = 8 * 60; // seconds
+let hearing = null; // the Recording while the app is listening
+let hearRun = 0; // goes up whenever the dialog closes, so that late results are dropped
+
+function showHear(title, text, { live = false, name = false, go = '', file = false } = {}) {
+  $('hear-title').textContent = title;
+  $('hear-text').textContent = text;
+  $('hear-live').hidden = !live;
+  $('hear-name').hidden = !name;
+  $('hear-go').hidden = !go;
+  $('hear-go').textContent = go;
+  $('hear-file').hidden = !file;
+}
+function openHear(wanted = '', problem = '') {
+  wantedSong = wanted;
+  hearing = null;
+  showHear(wanted ? `Listen to “${wanted}”` : 'Listen to a song', problem || 'Play the song on a speaker near the phone, from another device if you can. Musia listens, works out the chords and makes a practice from them. The melody isn’t included, and some chords may be wrong.', { go: 'Start listening', file: true });
+  $('hear-go').onclick = startHearing;
+  if (!$('hear').open) $('hear').showModal();
+}
+
+async function startHearing() {
+  const run = hearRun;
+  $('hear-go').disabled = true;
+  try {
+    await mic.start(currentSound());
+    if (run !== hearRun) mic.stop();
+    else if (mic.on) {
+      hearing = mic.teacher = new Recording(mic.ctx.sampleRate);
+      keepAwake(true);
+      showHear('Listening', 'Let the song play. A whole song is best, but a verse and a chorus are enough.', { live: true, go: 'Done' });
+      $('hear-go').onclick = () => {
+        const rec = hearing;
+        hearing = null;
+        mic.stop();
+        keepAwake(false);
+        workOut(rec);
+      };
+    }
+  } catch (e) {
+    openHear(wantedSong, micProblem(e));
+  }
+  $('hear-go').disabled = false;
+}
+
+$('hear-file').onclick = () => $('sound-file').click();
+$('sound-file').onchange = async (e) => {
+  const [file] = e.target.files, run = hearRun;
+  e.target.value = '';
+  if (!file) return;
+  showHear('Opening the recording', 'One moment.');
+  let rec;
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  try {
+    const sound = await ctx.decodeAudioData(await file.arrayBuffer());
+    rec = new Recording(sound.sampleRate);
+    const sides = Array.from({ length: sound.numberOfChannels }, (_, i) => sound.getChannelData(i));
+    const end = Math.min(sound.length, LONGEST * sound.sampleRate), part = 16384;
+    for (let p = 0; p < end; p += part) {
+      const mono = new Float32Array(Math.min(part, end - p));
+      for (const side of sides) for (let i = 0; i < mono.length; i++) mono[i] += side[p + i] / sides.length;
+      rec.process(mono);
+    }
+    wantedSong ||= file.name.replace(/\.[^.]+$/, '').replace(/_/g, ' ');
+  } catch {
+    rec = null;
+  }
+  ctx.close();
+  if (run !== hearRun) return;
+  if (rec) workOut(rec);
+  else openHear(wantedSong, 'That file couldn’t be opened. Use a sound recording such as MP3 or M4A. Songs from streaming apps are locked, so let Musia listen to those instead.');
+};
+
+async function workOut(rec) {
+  const run = hearRun;
+  showHear('Working out the chords', 'This takes a few seconds.');
+  await new Promise((r) => setTimeout(r, 50)); // let the screen change first
+  let found = null;
+  if (rec.seconds > 12) found = await findChords(rec.samples(), rec.sr, (done) => { if (run === hearRun) $('hear-text').textContent = `This takes a few seconds. ${Math.round(done * 100)}%`; });
+  if (run !== hearRun) return;
+  const kinds = new Map();
+  for (const c of found?.chords ?? []) if (c < CHORDS.length) kinds.set(c, (kinds.get(c) ?? 0) + 1);
+  const score = kinds.size > 1 ? chordScore(found, '') : null;
+  if (!score) return openHear(wantedSong, rec.seconds > 12 ? 'Musia didn’t hear enough music. Turn the song up, or put the phone closer to the speaker.' : 'That was too short. Let the song play for at least half a minute.');
+  const common = [...new Map(score.chords.map((c) => [c.name, score.chords.filter((d) => d.name === c.name).length]))].sort((a, b) => b[1] - a[1]).slice(0, 5).map((c) => c[0]);
+  showHear('Here are the chords', `${score.measures.length} bars at ${found.bpm} beats a minute. Mostly ${common.slice(0, -1).join(', ')} and ${common.at(-1)}.${found.sure < 0.7 ? ' This song was hard to follow, so expect mistakes.' : ''}`, { name: true, go: 'Save and play' });
+  $('song-name').value = wantedSong;
+  $('hear-go').onclick = async () => {
+    score.title = $('song-name').value.trim() || 'Chords by ear';
+    let it;
+    try {
+      const id = await saveScore(score);
+      await loadMine();
+      it = itemFor(id);
+    } catch { /* reported below */ }
+    if (!it) return toast('The song couldn’t be saved on this phone.', 5000);
+    query = $('search').value = '';
+    $('hear').close();
+    openPiece(it);
+  };
+}
+$('hear').addEventListener('close', () => {
+  hearRun++;
+  if (!hearing) return;
+  hearing = null;
+  mic.stop();
+  keepAwake(false);
+});
 
 // ---------- Practice ----------
 
@@ -663,6 +777,7 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) return;
   if (!$('practice').hidden && mode !== 'idle') pause('Paused');
   for (const d of ['mic', 'teach']) if ($(d).open) $(d).close();
+  if (hearing) $('hear').close();
 });
 
 // ---------- Controls ----------
@@ -1000,6 +1115,12 @@ function frame(ms) {
   clock += dt;
   if ($('mic').open) $('mic-meter').style.transform = `scaleX(${mic.level})`;
   if ($('teach').open) $('teach-meter').style.transform = `scaleX(${mic.level})`;
+  if (hearing) {
+    $('hear-meter').style.transform = `scaleX(${mic.level})`;
+    const s = Math.floor(hearing.seconds), time = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    if ($('hear-time').textContent !== time) $('hear-time').textContent = time;
+    if (s >= LONGEST) $('hear-go').click();
+  }
   if (!$('practice').hidden && session) {
     if (mode === 'listen') tickListen(dt);
     else session.tick(dt);
@@ -1017,11 +1138,17 @@ function frame(ms) {
   requestAnimationFrame(frame);
 }
 
+/** The name of the chord, for songs learned by listening. */
+function chordAt(tick) {
+  const c = score.chords?.findLast((x) => x.tick <= tick + 1);
+  return c ? `, ${c.name}` : '';
+}
+
 function drawViews() {
   const listening = mode === 'listen';
   const bar = look !== null ? measureAt(score, Math.min(look, score.end - 1)) : listening ? measureAt(score, session.pos) : session.bar;
   const part = opts.from > 0 || opts.to < score.measures.length - 1;
-  const where = `Bar ${bar + 1} of ${score.measures.length}` + (part ? `, ${opts.loop ? 'repeating' : 'section'} ${opts.from + 1}–${opts.to + 1}` : '');
+  const where = `Bar ${bar + 1} of ${score.measures.length}` + (part ? `, ${opts.loop ? 'repeating' : 'section'} ${opts.from + 1}–${opts.to + 1}` : '') + chordAt(look ?? (listening ? session.pos : session.step?.tick ?? 0));
   if ($('where').textContent !== where) $('where').textContent = where;
   if (settings.view !== 'bars') {
     const range = part ? [opts.from, opts.to] : null;

@@ -238,7 +238,9 @@ select { min-height: 40px; padding: 0 8px; border: 1px solid var(--line); border
 .switch:checked { background: var(--ok); }
 .switch:checked::after { transform: translateX(20px); }
 .steps { margin: 12px 0 4px; padding-left: 24px; display: grid; gap: 8px; font-size: 17px; }
-#fetch h3 { padding-right: 48px; overflow-wrap: anywhere; }
+#hear-time { font-size: 60px; line-height: 1.1; font-weight: 800; text-align: center; margin: 10px 0; font-variant-numeric: tabular-nums; }
+#hear .second { width: 100%; margin-top: 12px; }
+#hear h3, #fetch h3 { padding-right: 48px; overflow-wrap: anywhere; }
 #fetch .main, #fetch .second { width: 100%; margin-top: 12px; justify-content: center; text-decoration: none; }
 a.main { display: flex; align-items: center; }
 .help { color: var(--soft); font-size: 15px; margin: 6px 0; }
@@ -261,7 +263,7 @@ a.main { display: flex; align-items: center; }
 #teach-steps i { flex: 1; height: 8px; border-radius: 4px; background: var(--sunk); }
 #teach-steps .done { background: var(--ok); }
 #teach-steps .now { background: var(--right-hand); }
-#sound-name { min-height: 48px; padding: 0 12px; border: 2px solid var(--ink); border-radius: 10px; background: var(--paper); font-size: 17px; width: 100%; }
+#sound-name, #song-name { min-height: 48px; padding: 0 12px; border: 2px solid var(--ink); border-radius: 10px; background: var(--paper); font-size: 17px; width: 100%; }
 
 #toast { position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 106px); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 36px); padding: 11px 16px; border-radius: 12px; background: var(--ink); color: var(--ground); font-size: 15px; z-index: 5; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
