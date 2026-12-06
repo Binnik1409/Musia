@@ -1,11 +1,10 @@
 // Learns what one particular instrument sounds like through this phone's microphone.
 //
-// The player strikes a few single notes across the keyboard. For each one we measure
-// how strong every overtone is and how far it is out of tune. The keys in between are
-// filled in from their neighbours, so nine notes are enough for the whole keyboard.
-import { MAX_HZ, N, Spectrum } from './spectrum.js';
+// The player strikes a few single notes across the keyboard (see lesson.js). For each one we
+// measure how strong every overtone is and how far it is out of tune. The keys in between
+// are filled in from their neighbours, so nine notes are enough for the whole keyboard.
+import { MAX_HZ, N } from './spectrum.js';
 
-export const LESSON = [36, 43, 48, 55, 60, 67, 72, 79, 84]; // fits a 61-key keyboard
 const PARTIALS = 20;
 const STIFF = 0.0003; // how much sharper than pure the overtones of a piano string are
 
@@ -60,129 +59,12 @@ export function soundOf(notes) {
   };
 }
 
-/** Runs the lesson on live sound. onChange() is called whenever state, index or heard changes. */
-export class Teacher {
-  constructor(sampleRate, { lesson = LESSON, onChange = () => {} } = {}) {
-    Object.assign(this, { sr: sampleRate, lesson, onChange });
-    this.fft = new Spectrum(sampleRate);
-    this.hop = Math.round(sampleRate / 47);
-    this.ring = new Float32Array(N);
-    this.fill = 0;
-    this.sinceHop = 0;
-    this.notes = [];
-    this.index = 0;
-    this.state = 'quiet'; // quiet | play | hold | release | done
-    this.time = 0;
-    this.since = 0;
-    this.level = 0;
-    this.problem = null; // why the last note wasn't used: 'other' | 'unclear'
-    this.noise = new Float64Array(this.fft.bins);
-    this.frames = 0;
-    this.noisePeak = 0;
-    this.recent = [];
-  }
-
-  get midi() { return this.lesson[this.index]; }
-
-  #go(state) {
-    this.state = state;
-    this.since = this.time;
-    this.frames = 0;
-    this.onChange();
-  }
-
-  #next() {
-    this.index++;
-    this.#go(this.index < this.lesson.length ? 'play' : 'done');
-  }
-
-  /** Leave out a note the keyboard doesn't have. */
-  skip() {
-    if (this.state === 'quiet' || this.state === 'done') return;
-    this.problem = null;
-    this.recent = [];
-    this.#next();
-  }
-
-  process(samples) {
-    for (let i = 0; i < samples.length; i++) {
-      this.ring[this.fill] = samples[i];
-      this.fill = (this.fill + 1) % N;
-      if (++this.sinceHop >= this.hop) {
-        this.sinceHop = 0;
-        this.time += this.hop / this.sr;
-        this.#look();
-      }
-    }
-  }
-
-  #look() {
-    const mag = this.fft.read(this.ring, this.fill);
-    let peak = 0, sum = 0;
-    for (let b = 4; b < mag.length; b++) { if (mag[b] > peak) peak = mag[b]; sum += mag[b]; }
-    this.level = Math.min(1, Math.max(0, 1 + Math.log10(peak + 1e-9) / 4));
-    const passed = this.time - this.since;
-
-    if (this.state === 'quiet') {
-      if (passed < 0.4) return; // the tap on the button, and the window filling up
-      this.frames++;
-      for (let b = 0; b < mag.length; b++) this.noise[b] += (mag[b] - this.noise[b]) / this.frames;
-      this.noisePeak = Math.max(this.noisePeak, peak);
-      if (passed > 1.9) { this.noiseSum = this.noise.reduce((a, b) => a + b, 0); this.#go('play'); }
-    } else if (this.state === 'play') {
-      // A strike: clearly louder than the room and than a few frames ago
-      this.recent.push({ sum, mag: mag.slice() });
-      if (this.recent.length > 6) this.recent.shift();
-      const before = this.recent[0];
-      if (this.recent.length === 6 && sum > this.noiseSum * 2 && sum > before.sum * 1.6 && peak > Math.max(0.0004, this.noisePeak * 2.5)) {
-        this.before = before.mag;
-        this.sound = new Float64Array(mag.length);
-        this.peak = 0;
-        this.#go('hold');
-      }
-    } else if (this.state === 'hold') {
-      if (passed < 0.04) return;
-      this.frames++;
-      this.peak = Math.max(this.peak, peak);
-      for (let b = 0; b < mag.length; b++) this.sound[b] += (mag[b] - this.sound[b]) / this.frames;
-      if (passed > 0.5) {
-        // Take away the room and whatever was still ringing from the note before
-        for (let b = 0; b < mag.length; b++) this.sound[b] = b < 4 ? 0 : Math.max(0, this.sound[b] - Math.max(this.noise[b], this.before[b] * 0.7));
-        const note = measure(this.sound, this.midi, this.sr);
-        this.problem = note.problem ?? null;
-        if (!note.problem) this.notes.push({ ...note, peak: this.peak });
-        this.held = this.peak;
-        this.recent = [];
-        this.#go('release');
-      }
-    } else if (this.state === 'release') {
-      // Wait for the note to fade, so it doesn't get mixed into the next one
-      if (passed > 0.25 && (peak < this.held * 0.2 || passed > 2)) {
-        if (this.problem) this.#go('play');
-        else this.#next();
-      }
-    }
-  }
-
-  /** What was learned, ready to be stored and given to the Detector. */
-  result() {
-    const { notes } = this;
-    if (notes.length < 4) return null;
-    const mid = (v) => [...v].sort((a, b) => a - b)[v.length >> 1];
-    const offset = mid(notes.map((n) => n.cents));
-    // Ignore sounds well below the softest note played, and the noise of the room
-    const gate = Math.max(this.noisePeak * 2, Math.min(...notes.map((n) => n.peak)) * 0.05);
-    const round = (x, d) => +x.toPrecision(d);
-    return {
-      a4: Math.round(440 * 2 ** (offset / 1200) * 10) / 10,
-      sensitivity: Math.round(20 * Math.min(1, Math.max(0, Math.log(gate / 0.02) / Math.log(0.02)))) / 20,
-      notes: notes.map((n) => ({ midi: n.midi, cents: round(n.cents - offset, 3), stiff: round(n.stiff, 3), off: n.off.map((x) => round(x, 3)), amps: n.amps.map((a) => round(a, 3)) })),
-    };
-  }
-}
-
-/** Measure one recorded note, or say why it can't be the one we asked for. */
-export function measure(mag, midi, sr) {
+/**
+ * Measure one recorded note, or say why it can't be the one we asked for: { problem, by }, where by
+ * is how many keys too high it was, if that is clear. tune is how many cents the whole
+ * instrument is off; leave it out for the first note, when that isn't known yet.
+ */
+export function measure(mag, midi, sr, tune = null) {
   const bin = (f) => (f * N) / sr;
   let total = 0;
   for (const m of mag) total += m * m;
@@ -194,10 +76,11 @@ export function measure(mag, midi, sr) {
     for (let b = Math.max(0, Math.ceil(c - r)); b <= Math.min(mag.length - 1, c + r); b++) e += mag[b] * mag[b];
     return e;
   };
+  let a4 = 440 * 2 ** ((tune ?? 0) / 1200);
   const fitAs = (m, stiff, step = 1, from = 1) => {
     let e = 0;
     for (let h = from; h <= PARTIALS; h += step) {
-      const f = partial(freqOf(m, 440), h, stiff);
+      const f = partial(freqOf(m, a4), h, stiff);
       if (f > MAX_HZ) break;
       e += energyAt(f, 0.012);
     }
@@ -205,19 +88,25 @@ export function measure(mag, midi, sr) {
   };
   // Real strings are stiff, electronic sounds often aren't: use whichever suits
   const guess = (m) => [0, 0.00015, STIFF, 0.0006].map((stiff) => ({ stiff, e: fitAs(m, stiff) })).reduce((x, y) => (y.e > x.e ? y : x));
+  if (tune === null) {
+    const tried = [0, -15, 15, -30, 30, -45, 45].map((cents) => { a4 = 440 * 2 ** (cents / 1200); return { a4, e: guess(midi).e }; });
+    a4 = tried.reduce((x, y) => (y.e > x.e * 1.02 ? y : x)).a4;
+  }
   const { e: own, stiff: first } = guess(midi);
   let best = midi, most = own * 1.15;
   for (let d = -11; d <= 11; d++) {
     const e = d ? guess(midi + d).e : 0;
     if (e > most) { best = midi + d; most = e; }
   }
-  if (best !== midi) return { problem: 'other' };
+  if (best !== midi) return { problem: 'other', by: best - midi };
   if (own < 0.45) return { problem: 'unclear' };
   // A key whose own pitch is the 2nd or 3rd overtone leaves the ones in between empty; an octave too low fills the gaps
   const odd = fitAs(midi, first, 2, 1), between = fitAs(midi, first, 3, 1) + fitAs(midi, first, 3, 2);
-  if (Math.min(odd, between) < 0.02 * own || fitAs(midi, first, 1, 0.5) > 0.3 * own) return { problem: 'other' };
+  if (odd < 0.02 * own) return { problem: 'other', by: 12 };
+  if (between < 0.02 * own) return { problem: 'other', by: 19 };
+  if (fitAs(midi, first, 1, 0.5) > 0.3 * own) return { problem: 'other', by: -12 };
 
-  let f0 = freqOf(midi, 440), stiff = first, found, loudest;
+  let f0 = freqOf(midi, a4), stiff = first, found, loudest;
   for (const wide of [0.015, 0.006]) { // find the overtones roughly, then again from the better pitch
     found = [];
     for (let h = 1; h <= PARTIALS; h++) {
@@ -258,6 +147,7 @@ export function measure(mag, midi, sr) {
     const rule = partial(f0, h, stiff);
     return amp > loudest * 0.05 && Math.abs(bin(f - rule)) > 0.5 ? f / rule - 1 : 0;
   });
-  const cents = 1200 * Math.log2(f0 / freqOf(midi, 440));
-  return { midi, cents: Math.max(-60, Math.min(60, cents)), stiff, off, amps: found.map((p) => p.amp / loudest) };
+  const cents = 1200 * Math.log2(f0 / freqOf(midi, 440)), away = cents - (tune ?? 0);
+  if (Math.abs(away) > 55) return { problem: 'other', by: Math.sign(away) };
+  return { midi, cents, stiff, off, amps: found.map((p) => p.amp / loudest) };
 }

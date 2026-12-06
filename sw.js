@@ -1,10 +1,10 @@
 // Makes the app work offline. Online, it always tries for the newest version first,
 // so an update on the web page reaches the phone without reinstalling.
-const CACHE = 'musia-2';
+const CACHE = 'musia-3';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'fonts/Bravura.woff2',
   'js/app.js', 'js/audio.js', 'js/detector.js', 'js/engine.js', 'js/falling.js', 'js/importers.js',
-  'js/instrument.js', 'js/library.js', 'js/model.js', 'js/sheet.js', 'js/songs.js', 'js/spectrum.js', 'js/store.js', 'js/worklet.js', 'songs.json',
+  'js/instrument.js', 'js/lesson.js', 'js/library.js', 'js/model.js', 'js/scroll.js', 'js/sheet.js', 'js/songs.js', 'js/spectrum.js', 'js/store.js', 'js/worklet.js', 'songs.json',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 

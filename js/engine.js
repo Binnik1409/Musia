@@ -41,6 +41,16 @@ export class Session extends EventTarget {
     this.lastStep = null;
   }
 
+  /** Jump to the note nearest to a point in the music. Returns its bar. */
+  seek(tick) {
+    let best = 0;
+    this.steps.forEach((s, i) => { if (Math.abs(s.tick - tick) < Math.abs(this.steps[best].tick - tick)) best = i; });
+    this.#goto(best);
+    this.pos = this.step.tick - TPQ / 2;
+    this.lastStep = null;
+    return this.bar;
+  }
+
   #goto(i) {
     this.index = i;
     this.heard = new Map(); // midi -> time heard

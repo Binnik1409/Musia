@@ -94,6 +94,11 @@ await test('knows a complete run from one started in the middle', () => {
   eq([run(0), run(1)], [[true, true], [true, false]]);
 });
 
+await test('carries on from the nearest note', () => {
+  const s = new Session(tune, { hands: 'R' });
+  eq([s.seek(100), s.index, s.seek(-50), s.index, s.seek(1e6), s.index], [0, 2, 0, 0, 0, 3]);
+});
+
 await test('reads MIDI', async () => {
   const trk = (d) => [0x4d, 0x54, 0x72, 0x6b, 0, 0, 0, d.length, ...d];
   const eot = [0, 0xff, 0x2f, 0];
@@ -181,8 +186,9 @@ await test('odd rhythms can still be written down', () => {
 
 await test('learns a keyboard sound from nine notes', () => {
   for (const [name, a4] of [['Grand piano', 440], ['Electric piano (FM)', 443]]) {
-    const { result, learned } = teach(studio(name, 48000, 5, { a4 }), 48000);
+    const { result, learned, state } = teach(studio(name, 48000, 5, { a4 }), 48000);
     eq(learned, 9, name);
+    eq(state, 'done', name);
     if (Math.abs(result.a4 - a4) > 0.6) throw new Error(`${name}: tuning ${result.a4}, expected ${a4}`);
     if (Math.max(...result.notes.map((n) => Math.abs(n.cents))) > 6) throw new Error(`${name}: notes out of tune`);
   }
@@ -191,7 +197,7 @@ await test('learns a keyboard sound from nine notes', () => {
 await test('notices when another key is played in the lesson', () => {
   for (const name of ['Bright piano', 'Electric piano (tine)']) {
     for (const shift of [-12, -2, -1, 1, 2, 12, 19]) {
-      const said = [43, 60, 72].filter((m) => teach(studio(name, 48000, 5), 48000, { shift, lesson: [m] }).learned);
+      const said = [43, 60, 72].filter((m) => teach(studio(name, 48000, 5), 48000, { shift, lesson: [{ midis: [m] }] }).learned);
       eq(said, [], `${name}, ${shift} keys off`);
     }
   }

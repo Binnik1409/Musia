@@ -1,13 +1,14 @@
 // How often the listening gets it right, for different instruments, before and after learning them.
 import { Detector } from '../js/detector.js';
-import { LESSON, Teacher } from '../js/instrument.js';
+import { LESSON, Teacher } from '../js/lesson.js';
 import { INSTRUMENTS, studio } from './sounds.js';
 
 /** shift: play every note this many keys away from the right one */
 export function teach(room, sr, { shift = 0, lesson = LESSON } = {}) {
   const t = new Teacher(sr, { lesson });
-  const seconds = 3 + lesson.length * 1.6;
-  const buf = room.record(lesson.map((m, i) => ({ t: 2.4 + i * 1.6, midis: [m + shift], dur: 0.8, loud: 0.05 + room.rnd() * 0.03 })), seconds);
+  const buf = room.record(lesson.map(({ midis, soft }, i) => ({
+    t: 2.4 + i * 1.9, midis: midis.map((m) => m + shift), dur: 1, loud: soft ? 0.012 : 0.05 + room.rnd() * 0.03,
+  })), 3 + lesson.length * 1.9);
   for (let p = 0; p + 1024 <= buf.length; p += 1024) t.process(buf.subarray(p, p + 1024));
   return { result: t.result(), state: t.state, learned: t.notes.length, index: t.index };
 }
@@ -67,7 +68,7 @@ export function bench({ names = Object.keys(INSTRUMENTS), rooms = 3, steps = 40,
           if (!wrong) sums[`${k} fuss`] = (sums[`${k} fuss`] ?? 0) + fuss / rooms;
         }
       }
-      sums.learned = `${sums.learned ?? ''} ${lesson.learned}/${LESSON.length}`;
+      sums.learned = `${sums.learned ?? ''} ${lesson.learned}/9 ${lesson.state} s${lesson.result?.sensitivity} e${lesson.result?.ease}`;
     }
     rows.push({ name, ...Object.fromEntries(Object.entries(sums).map(([k, v]) => [k, typeof v === 'number' ? Math.round(v * 1000) / 10 : v])) });
   }

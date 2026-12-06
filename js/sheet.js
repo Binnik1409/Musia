@@ -233,13 +233,12 @@ function beam(list, bar) {
 
 export class SheetView {
   /** mode 'line' scrolls sideways on one endless staff; 'page' wraps like a printed page. */
-  constructor(canvas, { onSeek } = {}) {
+  constructor(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.cam = null;
-    this.pan = 0;
+    this.pan = 0; // how far the page has been scrolled away from the music, in pixels
     this.options = { names: false, fingers: true };
-    this.#pointer(onSeek);
   }
 
   setScore(score) {
@@ -327,7 +326,7 @@ export class SheetView {
     return x + b.head + (x1 + (x2 - x1) * Math.max(0, f)) * sys.stretch;
   }
 
-  /** state: { pos, colour(note) -> css colour or null, cursor, range: [fromBar, toBar] } */
+  /** state: { pos, look: the point to show instead of pos, colour(note) -> css colour or null, range: [fromBar, toBar] } */
   draw(state, theme) {
     if (!this.music || !this.w) return;
     if (!this.layout) this.#place();
@@ -338,16 +337,17 @@ export class SheetView {
     const pos = Math.min(Math.max(state.pos, 0), score.end);
     const cur = where.get(measureAt(score, Math.min(pos, score.end - 1)));
     const cx = this.#colX(cur.p, cur.sys, pos) + HEAD_W / 2;
+    const looking = state.look !== null && state.look !== undefined;
 
     // Camera follows the music; a finger drag adds a temporary offset
     let want;
-    if (this.mode === 'line') want = Math.max(0, cx - (this.w / sp) * 0.34);
+    if (this.mode === 'line') want = Math.max(0, (looking ? this.#xOf(state.look) + HEAD_W / 2 : cx) - (this.w / sp) * 0.34);
     else {
       const total = systems.at(-1).y + height + 2;
       want = Math.max(0, Math.min(cur.sys.y - 2, total - this.h / sp));
       if (cur.sys !== systems[0] && this.h / sp > 2.2 * height) want = Math.max(0, Math.min(want, cur.sys.y - height - 4));
     }
-    this.cam = this.cam === null || Math.abs(want - this.cam) > 400 ? want : this.cam + (want - this.cam) * 0.16;
+    this.cam = this.cam === null || (looking && this.mode === 'line') || Math.abs(want - this.cam) > 400 ? want : this.cam + (want - this.cam) * 0.16;
     const cam = this.cam + this.pan / sp;
     const ox = this.mode === 'line' ? margin - cam : margin;
     const oy = this.mode === 'line' ? 0 : -cam;
@@ -362,7 +362,7 @@ export class SheetView {
     for (const sys of systems) {
       const y0 = sys.y + oy;
       if (y0 > viewH || y0 + height < 0) continue;
-      if (sys === cur.sys && state.cursor !== false) {
+      if (sys === cur.sys) {
         ctx.fillStyle = theme.cursor;
         const top = y0 + offsets[0] - 2, bot = y0 + offsets.at(-1) + 6;
         ctx.beginPath();
@@ -646,65 +646,48 @@ export class SheetView {
     }
   }
 
-  #pointer(onSeek) {
-    const c = this.canvas;
-    let start = null;
-    const axis = (e) => (this.mode === 'line' ? e.clientX : e.clientY);
-    c.addEventListener('pointerdown', (e) => {
-      start = { at: axis(e), pan: this.pan, moved: false };
-      c.setPointerCapture(e.pointerId);
-    });
-    c.addEventListener('pointermove', (e) => {
-      if (!start) return;
-      const d = start.at - axis(e);
-      if (Math.abs(d) > 8) start.moved = true;
-      if (start.moved) this.pan = this.#clampPan(start.pan + d);
-    });
-    c.addEventListener('pointercancel', () => (start = null));
-    c.addEventListener('pointerup', (e) => {
-      if (start && !start.moved && this.layout) {
-        const r = c.getBoundingClientRect();
-        const bar = this.#hit(e.clientX - r.left, e.clientY - r.top);
-        if (bar !== null) { this.pan = 0; onSeek?.(bar); }
-      }
-      start = null;
-    });
+  #xOf(tick) {
+    const { score } = this.music;
+    const t = Math.min(Math.max(tick, 0), score.end - 1);
+    const { p, sys } = this.layout.where.get(measureAt(score, t));
+    return this.#colX(p, sys, t);
   }
 
-  #clampPan(v) {
-    if (!this.layout) return 0;
+  /** On one long staff: the point that takes the place of tick when the music is dragged dx pixels to the left. */
+  shifted(tick, dx) {
+    if (!this.layout) return tick;
+    const { sp, systems } = this.layout;
+    // Near the start the staff stands still, so count from where it begins to move
+    const x = Math.max(this.#xOf(tick), (this.w / sp) * 0.34 - HEAD_W / 2) + dx / sp;
+    const p = systems[0].bars.findLast((b) => b.x <= x) ?? systems[0].bars[0];
+    const { cols, head, body, start, len } = p.b;
+    const inside = Math.max(0, x - p.x - head);
+    const i = Math.max(0, cols.findLastIndex((c) => c.x <= inside));
+    const a = cols[i], bx = cols[i + 1]?.x ?? body, bt = cols[i + 1]?.t ?? start + len;
+    return a.t + (bt - a.t) * Math.min(1, Math.max(0, (inside - a.x) / (bx - a.x || 1)));
+  }
+
+  /** On a page: scroll, but not past the first or last line. */
+  scrollTo(pan) {
+    if (!this.layout) return;
     const { sp, systems, height } = this.layout;
-    const line = this.mode === 'line';
-    const max = line ? systems[0].end * sp - this.w * 0.6 : (systems.at(-1).y + height + 2) * sp - this.h;
-    const cam = this.cam * sp;
-    return Math.max(-cam, Math.min(Math.max(0, max) - cam, v));
+    const cam = this.cam * sp, max = (systems.at(-1).y + height + 2) * sp - this.h;
+    this.pan = Math.max(-cam, Math.min(Math.max(0, max) - cam, pan));
   }
 
-  #hit(px, py) {
+  /** The point in the music at a place on the screen, or null. */
+  tickAt(px, py) {
+    if (!this.layout) return null;
     const { sp, systems, height, margin } = this.layout;
-    const cam = this.cam + this.pan / sp;
-    const x = px / sp - margin + (this.mode === 'line' ? cam : 0);
-    const y = py / sp + (this.mode === 'line' ? 0 : cam);
+    const cam = this.cam + this.pan / sp, line = this.mode === 'line';
+    const x = px / sp - margin + (line ? cam : 0), y = py / sp + (line ? 0 : cam);
     for (const s of systems) {
-      if (this.mode !== 'line' && (y < s.y - 1 || y > s.y + height + 1)) continue;
-      for (const p of s.bars) if (x >= p.x && x < p.x + p.b.head + p.b.body * s.stretch) return p.b.index;
+      if (!line && (y < s.y - 1 || y > s.y + height + 1)) continue;
+      const p = s.bars.find((b) => x >= b.x && x < b.x + b.b.head + b.b.body * s.stretch);
+      if (!p) continue;
+      const inside = (x - p.x - p.b.head) / s.stretch - HEAD_W / 2;
+      return p.b.cols.reduce((a, c) => (Math.abs(c.x - inside) < Math.abs(a.x - inside) ? c : a)).t;
     }
     return null;
   }
-}
-
-/** A few bars of a piece, for the lists: the opening, or the place the player had reached. */
-export function drawIncipit(canvas, score, theme, fromBar = 0) {
-  const v = new SheetView(canvas);
-  const first = score.measures[fromBar].start;
-  const bars = score.measures.slice(fromBar, fromBar + 6).map((m) => ({ ...m, start: m.start - first }));
-  const end = bars.at(-1).start + bars.at(-1).len;
-  const here = score.notes.filter((n) => n.start >= first && n.start < first + end);
-  const hand = here.some((n) => n.hand === 'R') ? 'R' : 'L';
-  const notes = here.filter((n) => n.hand === hand).map(({ finger, ...n }) => ({ ...n, start: n.start - first, dur: Math.min(n.dur, first + end - n.start) }));
-  if (!notes.length) return;
-  v.setScore({ ...score, measures: bars, notes, end });
-  v.options.fingers = false;
-  v.resize('line');
-  v.draw({ pos: 0, cursor: false }, theme);
 }

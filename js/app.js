@@ -4,10 +4,11 @@ import { importFile } from './importers.js';
 import { chosenNotes, measureAt, midiName } from './model.js';
 import { Session } from './engine.js';
 import { Mic, Synth } from './audio.js';
-import { LESSON, Teacher } from './instrument.js';
+import { LESSON, Teacher } from './lesson.js';
 import { catalogue, download, matches, plain } from './songs.js';
-import { SheetView, drawIncipit } from './sheet.js';
+import { SheetView } from './sheet.js';
 import { FallingView } from './falling.js';
+import { Scroller } from './scroll.js';
 import {
   addPractice, currentSound, deleteScore, forget, importedScores, practiceSummary, practised, progressFor, saveScore, saveSettings, saveVisit, settings, updateProgress,
 } from './store.js';
@@ -41,7 +42,7 @@ $('toast').onclick = () => ($('toast').hidden = true);
 
 // ---------- Library ----------
 
-const HEADINGS = { sessions: 'My sessions', music: 'Music', practices: 'Practices' };
+const HEADINGS = { sessions: 'Sessions', music: 'Music', practices: 'Practices' };
 let tab = 'sessions';
 let query = '';
 const filter = { music: '', practices: '' };
@@ -76,14 +77,13 @@ function showLibrary() {
 function showList() {
   $('list').replaceChildren();
   ({ sessions: listSessions, music: listMusic, practices: listPractices })[tab]();
-  drawIncipits();
 }
 
-function section(name, items, card = songCard) {
+function section(name, items) {
   if (!items.length) return;
   if (name) $('list').append(el('h2', '', name));
   const grid = el('div', 'cards');
-  grid.append(...items.map(card));
+  grid.append(...items.map(songCard));
   $('list').append(grid);
 }
 
@@ -110,7 +110,7 @@ function listSessions() {
     return;
   }
   $('list').append(weekChart());
-  section('', items, sessionCard);
+  section('', items);
 }
 
 function weekChart() {
@@ -167,7 +167,6 @@ function listMusic() {
     online.remove();
     const count = show() + here.length;
     addOwn(count ? 'Not the one you wanted?' : `No free score of “${asked.trim()}” found`, asked.trim());
-    drawIncipits();
   });
 }
 
@@ -185,7 +184,7 @@ function addOwn(title, wanted = '') {
   $('list').append(box);
 }
 
-/** Fetch an online song, then let the player choose how to play it. It is kept on the phone once it is practised. */
+/** Fetch an online song and open it. It is kept on the phone once it is practised. */
 let fetching = false;
 async function openOnline(song, card) {
   if (fetching) return;
@@ -194,7 +193,7 @@ async function openOnline(song, card) {
   const from = tab;
   try {
     const score = await download(song);
-    if (tab === from && $('practice').hidden && !document.querySelector('dialog[open]')) openSetup({ ...song, load: () => score, keep: () => saveScore(score, song.id) });
+    if (tab === from && $('practice').hidden && !document.querySelector('dialog[open]')) await openPiece({ ...song, load: () => score, keep: () => saveScore(score, song.id) });
   } catch (e) {
     toast(e.message, 5000);
   }
@@ -208,22 +207,19 @@ function listPractices() {
   for (const g of GROUPS) if (!filter.practices || filter.practices === g) section(g, library.filter((p) => p.group === g));
 }
 
-function musicLine(it, bar = 0) {
-  const c = el('canvas');
-  Object.assign(c, { item: it, bar });
-  return c;
-}
-
 function songCard(it) {
   const b = el('button', 'card');
-  const head = el('span', 'head');
-  head.append(el('b', '', it.title));
+  const name = el('span', 'name');
+  name.append(el('b', '', it.title));
+  if (it.composer) name.append(el('small', '', it.composer));
+  b.append(name);
   const { best } = progressFor(it.id);
-  if (best !== undefined) head.append(el('span', 'best', `Best ${best}%`));
-  b.append(head);
-  if (it.composer) b.append(el('small', '', it.composer));
-  if (!it.random && it.load) b.append(musicLine(it));
-  b.onclick = () => (it.load ? openSetup(it) : openOnline(it, b));
+  if (best !== undefined) {
+    const box = el('span', 'best', 'Best ');
+    box.append(el('b', '', `${best}%`));
+    b.append(box);
+  }
+  b.onclick = () => (it.load ? openPiece(it) : openOnline(it, b));
   return b;
 }
 
@@ -240,33 +236,6 @@ function dayText(t) {
 /** Where to carry on: 0 when the last run was finished. */
 const resumeBar = (it, sc) => (it.random ? 0 : Math.min(progressFor(it.id).bar ?? 0, sc.measures.length - 1));
 
-function sessionCard(it) {
-  const p = progressFor(it.id), sc = it.load(), bar = resumeBar(it, sc);
-  const box = el('article', 'card session');
-  const open = el('button', 'about');
-  const head = el('span', 'head');
-  head.append(el('b', '', it.title));
-  if (p.best !== undefined) head.append(el('span', 'best', `Best ${p.best}%`));
-  open.append(head, el('small', '', `${dayText(p.last)}, ${playingText(startingOptions(it, sc)).toLowerCase()}`));
-  if (!it.random) open.append(musicLine(it, bar));
-  open.onclick = () => openSetup(it);
-  const foot = el('div', 'foot');
-  const place = el('div', 'place');
-  if (bar) {
-    place.append(el('span', '', `Bar ${bar + 1} of ${sc.measures.length}`));
-    const track = el('span', 'track'), done = el('i');
-    done.style.width = `${(bar / sc.measures.length) * 100}%`;
-    track.append(done);
-    place.append(track);
-  } else place.append(el('span', '', p.log?.at(-1)?.done ? 'Finished last time' : 'From the beginning'));
-  const go = el('button', 'main', bar ? 'Continue' : 'Play again');
-  go.setAttribute('aria-label', `${go.textContent}: ${it.title}`);
-  go.onclick = () => openPiece(it);
-  foot.append(place, go);
-  box.append(open, foot);
-  return box;
-}
-
 // ---------- Choosing what to play ----------
 
 /** What was chosen last time, as far as it fits the piece. */
@@ -279,87 +248,27 @@ function startingOptions(it, sc) {
   return o;
 }
 
-/** Show the current choices in a dialog and react when one is tapped. */
-function fillChoices(root, sc, o, changed) {
-  const show = () => {
-    const chords = chosenNotes(sc, o.hands, 'chords').length > 0;
-    for (const [opt, value] of [['hands', o.hands], ['part', o.part]]) {
-      for (const b of root.querySelector(`[data-opt=${opt}]`).children) {
-        b.setAttribute('aria-pressed', b.dataset.v === value);
-        b.disabled = opt === 'hands' ? !o.both && b.dataset.v !== value : b.dataset.v === 'chords' && !chords;
-      }
-    }
-    const where = o.hands === 'RL' ? 'this piece' : `the ${HANDS[o.hands].toLowerCase()} here`;
-    root.querySelector('.part-help').textContent = !chords ? `There are no chords in ${where}, only one note at a time.`
-      : { all: 'Everything as written.', chords: 'Only the places where one hand plays several notes at once.', single: 'One note at a time in each hand. Chords become their main note.' }[o.part];
-  };
-  for (const opt of ['hands', 'part']) {
-    for (const b of root.querySelector(`[data-opt=${opt}]`).children) b.onclick = () => {
-      if (o[opt] === b.dataset.v) return;
-      o[opt] = b.dataset.v;
-      if (!chosenNotes(sc, o.hands, o.part).length) o.part = 'all';
-      show();
-      changed();
-    };
+const choice = (name) => document.querySelector(`[data-opt=${name}]`).children;
+function showChoices() {
+  for (const b of choice('hands')) {
+    b.setAttribute('aria-pressed', b.dataset.v === opts.hands);
+    b.disabled = !opts.both && b.dataset.v !== opts.hands;
   }
-  show();
-}
-
-function openSetup(it) {
-  const sc = it.load(), o = startingOptions(it, sc), p = progressFor(it.id), bar = resumeBar(it, sc);
-  $('setup-title').textContent = it.title;
-  $('setup-by').textContent = it.composer ?? '';
-  fillChoices($('setup'), sc, o, () => {});
-  const go = async (fromStart) => {
-    if (it.keep) {
-      try { await it.keep(); await loadMine(); } catch { toast('The song couldn’t be saved on this phone, so it won’t be in My sessions later.', 5000); }
-    }
-    updateProgress(it.id, { hands: o.hands, part: o.part });
-    $('setup').close();
-    openPiece(it, { sc, fromStart });
-  };
-  $('setup-go').textContent = bar ? `Continue from bar ${bar + 1}` : 'Practise';
-  $('setup-go').onclick = () => go(false);
-  $('setup-restart').hidden = !bar;
-  $('setup-restart').onclick = () => go(true);
-  const log = (p.log ?? []).slice(-5).reverse();
-  $('setup-past').hidden = !log.length;
-  $('setup-log').replaceChildren(...log.map((v) => {
-    const li = el('li');
-    li.append(el('span', '', dayText(v.t)), el('span', '', playingText(v)), el('span', '', `${Math.max(1, Math.round(v.s / 60))} min`), el('b', '', v.acc === null ? '' : `${v.acc}%`));
-    return li;
-  }));
-  $('forget').hidden = !p.last;
-  $('forget').onclick = () => {
-    if (!confirm(`Remove “${it.title}” from My sessions? Its history and best score are deleted too.`)) return;
-    forget(it.id);
-    $('setup').close();
-    showList();
-  };
-  $('remove').hidden = !['mine', 'saved'].includes(it.kind);
-  $('remove').onclick = async () => {
-    if (!confirm(`Delete “${it.title}” from this phone? This can’t be undone.`)) return;
-    await deleteScore(it.id);
-    await loadMine();
-    $('setup').close();
-    showList();
-  };
-  $('setup').showModal();
-  $('setup').scrollTop = 0;
-}
-
-const seen = new IntersectionObserver((entries) => {
-  for (const e of entries) {
-    if (!e.isIntersecting) continue;
-    seen.unobserve(e.target);
-    drawIncipit(e.target, e.target.item.load(), theme, e.target.bar);
+  for (const b of choice('part')) {
+    b.setAttribute('aria-pressed', b.dataset.v === opts.part);
+    // Looks switched off, but can be tapped to find out why
+    b.setAttribute('aria-disabled', b.dataset.v === 'chords' && !chosenNotes(score, opts.hands, 'chords').length);
   }
-}, { rootMargin: '300px' });
-async function drawIncipits() {
-  await document.fonts.load('20px Bravura').catch(() => {});
-  seen.disconnect();
-  for (const c of document.querySelectorAll('#list canvas')) seen.observe(c);
+  $('speed-now').textContent = `${Math.round(opts.speed * 100)}%`;
 }
+for (const name of ['hands', 'part']) for (const b of choice(name)) b.onclick = () => {
+  if (opts[name] === b.dataset.v) return;
+  if (b.getAttribute('aria-disabled') === 'true') return toast(`There are no chords in ${opts.hands === 'RL' ? 'this piece' : `the ${HANDS[opts.hands].toLowerCase()} here`}, only one note at a time`);
+  opts[name] = b.dataset.v;
+  if (!chosenNotes(score, opts.hands, opts.part).length) opts.part = 'all';
+  updateProgress(item.id, { hands: opts.hands, part: opts.part });
+  keepGoing();
+};
 
 function openTab(name) {
   tab = name;
@@ -409,14 +318,7 @@ let mode = 'idle'; // idle | practise | listen
 let clock = 0, wakeUntil = 0, lastPos = null, lastHit = 0, unsaved = 0;
 let screenLock = null;
 
-const sheet = new SheetView($('sheet'), {
-  onSeek: (bar) => {
-    if (bar < opts.from || bar > opts.to) return toast(`Bar ${bar + 1} is outside the section you chose`);
-    stopListening();
-    session.seekBar(bar);
-    redraw();
-  },
-});
+const sheet = new SheetView($('sheet'));
 const bars = new FallingView($('bars'), {
   onKey: async (midi) => {
     redraw();
@@ -429,6 +331,90 @@ const bars = new FallingView($('bars'), {
 });
 
 const redraw = () => (wakeUntil = clock + 1.4);
+
+// ---------- Looking around in the music ----------
+
+// Dragging shows another part of the music for a while. Press and hold sets the place to
+// carry on from; otherwise the view goes back to where the player was.
+let look = null; // the point being shown, or null when the view follows the player
+let goingBack = false, backTimer, lookFrom, panFrom;
+const looking = () => look !== null || sheet.pan !== 0;
+
+function startLook() {
+  clearTimeout(backTimer);
+  goingBack = false;
+  lookFrom = look ?? session.pos;
+  panFrom = sheet.pan;
+  say('Press and hold a note to carry on from there');
+}
+function lookAt(tick) {
+  look = Math.max(0, Math.min(score.end, tick));
+  redraw();
+}
+function endLook() {
+  clearTimeout(backTimer);
+  if (looking()) backTimer = setTimeout(() => { goingBack = true; redraw(); }, 2000);
+}
+function stopLook() {
+  clearTimeout(backTimer);
+  for (const s of scrollers) s.stop();
+  $('holding').hidden = true;
+  look = null;
+  sheet.pan = 0;
+  goingBack = false;
+}
+/** One frame of gliding back to the player's place. */
+function glideBack(dt) {
+  const near = Math.exp(-dt * 9);
+  if (look !== null) look = session.pos + (look - session.pos) * near;
+  sheet.pan *= near;
+  if ((look === null || Math.abs(look - session.pos) < 1) && Math.abs(sheet.pan) < 1) { stopLook(); sayState(); }
+  redraw();
+}
+function carryOnFrom(tick) {
+  if (tick === null) return endLook();
+  const bar = measureAt(score, Math.max(0, Math.min(tick, score.end - 1)));
+  if (bar < opts.from || bar > opts.to) { endLook(); return toast(`Bar ${bar + 1} is outside the section you chose`); }
+  if (session.done) newSession();
+  const to = session.seek(tick);
+  if (mode === 'listen') { synth.silence(); session.pos = session.step.tick; heardTo = session.pos - 0.001; }
+  stopLook();
+  toast(`Carrying on from bar ${to + 1}`);
+  updateControls();
+  sayState();
+  redraw();
+}
+
+const gestures = (canvas, more) => new Scroller(canvas, {
+  onStart: startLook,
+  onEnd: endLook,
+  onPress: (x, y) => {
+    clearTimeout(backTimer);
+    goingBack = false;
+    const a = canvas.getBoundingClientRect(), b = $('stage').getBoundingClientRect();
+    Object.assign($('holding').style, { left: `${a.left - b.left + x}px`, top: `${a.top - b.top + y}px` });
+    $('holding').hidden = false;
+  },
+  onRelease: () => ($('holding').hidden = true),
+  ...more,
+});
+const scrollers = [
+  gestures($('bars'), {
+    allow: (x, y) => !!session && !bars.onKeys(y),
+    vertical: () => true,
+    onMove: (px) => lookAt(lookFrom + px / bars.scale),
+    onHold: (x, y) => carryOnFrom(bars.tickAt(y, look ?? session.pos)),
+  }),
+  gestures($('sheet'), {
+    allow: () => !!session,
+    vertical: () => sheet.mode !== 'line',
+    onMove: (px) => {
+      if (sheet.mode === 'line') lookAt(sheet.shifted(lookFrom, -px));
+      else { sheet.scrollTo(panFrom - px); redraw(); }
+    },
+    onHold: (x, y) => carryOnFrom(sheet.tickAt(x, y)),
+  }),
+];
 
 async function openPiece(it, { sc = it.load(), fromStart = false } = {}) {
   await document.fonts.load('20px Bravura').catch(() => {});
@@ -460,11 +446,12 @@ function newSession() {
     return newSession();
   }
   session = s;
+  stopLook();
   const notes = chosenNotes(score, opts.hands, opts.part);
   chosen = new Set(notes);
   bars.setScore(score, notes);
   s.addEventListener('step', expectNext);
-  s.addEventListener('hit', (e) => { lastHit = clock; bars.flash(e.detail.midi, 'right', clock); redraw(); });
+  s.addEventListener('hit', (e) => { lastHit = clock; if (looking()) stopLook(); bars.flash(e.detail.midi, 'right', clock); redraw(); });
   s.addEventListener('wrong', (e) => { bars.flash(e.detail.midi, 'wrong', clock); say(`That was ${midiName(e.detail.midi, keyNow())}. Try again.`); redraw(); });
   s.addEventListener('lap', () => toast('Once more from the start of the section'));
   s.addEventListener('finish', finish);
@@ -478,7 +465,12 @@ const keyNow = () => score.measures[session.bar].fifths;
 function expectNext() {
   if (!session || session.done) return;
   mic.expect(session.step.midis);
-  if (mode === 'practise') say(mic.on ? 'Listening' : 'Tap the keys on the screen');
+  if (mode === 'practise') sayState();
+}
+
+/** The line under the music, when there is nothing special to say. */
+function sayState() {
+  say(mode === 'listen' ? 'Playing it for you' : mode !== 'practise' ? '' : mic.on ? 'Listening' : 'Tap the keys on the screen');
 }
 
 function play(midi, fromMic) {
@@ -490,6 +482,12 @@ function say(text) { $('status-text').textContent = text; }
 
 async function startPractice() {
   stopListening();
+  stopLook();
+  if (item.keep) {
+    item.keep().then(loadMine, () => toast('The song couldn’t be saved on this phone, so it won’t be in Sessions later.', 5000));
+    item.keep = null;
+    item.kind = 'saved';
+  }
   if (session.done) { newSession(); }
   $('start').disabled = true;
   try {
@@ -549,14 +547,14 @@ function finish() {
   $('finish-note').textContent = t.length
     ? `The tricky ${t.length > 1 ? 'bars were' : 'bar was'} ${names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0]}.`
     : 'No wrong notes. Try it a little faster, or with the sheet only.';
-  if (session.skipped > 1 && mic.used && !settings.sound) $('finish-note').append(' If Musia didn’t hear notes you played, teach it your keyboard’s sound under My keyboard.');
+  if (session.skipped > 1 && mic.used && !settings.sound) $('finish-note').append(' If Musia didn’t hear notes you played, tune it to your piano under My keyboard.');
   const drill = $('drill');
   drill.hidden = !t.length || score.measures.length < 4;
   if (t.length) {
     // The worst bar plus a lead-in from the bar before it
     const to = t[0], from = Math.max(0, to - 1);
     drill.textContent = from === to ? `Repeat bar ${to + 1}` : `Repeat bars ${from + 1}–${to + 1}`;
-    drill.onclick = () => { $('finish').close(); Object.assign(opts, { from, to, loop: true }); newSession(); startPractice(); toast('Tap the choices above the music when you want the whole piece again', 4500); };
+    drill.onclick = () => { $('finish').close(); Object.assign(opts, { from, to, loop: true }); newSession(); startPractice(); toast('Open the options at the top right when you want the whole piece again', 4500); };
   }
   $('again').className = drill.hidden ? 'main' : 'quiet';
   $('finish').showModal();
@@ -587,7 +585,7 @@ async function listen() {
   session.pos = session.step.tick;
   heardTo = session.pos - 0.001;
   keepAwake(true);
-  say('Playing it for you');
+  sayState();
   updateControls();
 }
 function stopListening() {
@@ -633,11 +631,12 @@ function updateControls() {
   $('listen').textContent = mode === 'listen' ? 'Stop' : 'Listen';
   $('skip').disabled = mode !== 'practise';
   $('status').classList.toggle('live', mode === 'practise' && mic.on);
-  $('playing').textContent = playingText(opts);
+  showChoices();
 }
 
 const viewButtons = document.querySelectorAll('[data-opt=view] button');
 function setView(v) {
+  if (looking()) { stopLook(); sayState(); }
   settings.view = v;
   saveSettings();
   $('stage').dataset.view = v;
@@ -659,16 +658,16 @@ $('start').onclick = () => (mode === 'practise' ? pause() : startPractice());
 $('listen').onclick = listen;
 $('skip').onclick = () => { session.skip(); redraw(); };
 for (const b of viewButtons) b.onclick = () => setView(b.dataset.v);
-$('sheet').addEventListener('pointermove', redraw);
 
 /** Apply changed options without losing the place in the piece. */
 function keepGoing() {
   const bar = Math.min(Math.max(session.bar, opts.from), opts.to);
   const was = mode === 'practise';
+  savePractice();
   stopListening();
   newSession();
   if (bar > opts.from) session.seekBar(bar);
-  if (was) { session.playing = true; expectNext(); }
+  if (was) { session.playing = true; expectNext(); } else sayState();
   updateControls();
 }
 
@@ -685,18 +684,44 @@ $('options-open').onclick = () => {
   $('loop').checked = opts.loop;
   $('names').checked = settings.names;
   $('fingers').checked = settings.fingers;
-  fillChoices($('options'), score, opts, () => {
-    updateProgress(item.id, { hands: opts.hands, part: opts.part });
-    keepGoing();
-    $('from').value = opts.from;
-    $('to').value = opts.to;
-  });
+  $('piano-row').hidden = !settings.sounds.length;
+  $('piano').replaceChildren(...pianos().map((p) => new Option(p.name, p.id)));
+  $('piano').value = settings.sound;
+  const p = progressFor(item.id), log = (p.log ?? []).slice(-5).reverse();
+  $('past').hidden = !log.length;
+  $('log').replaceChildren(...log.map((v) => {
+    const li = el('li');
+    li.append(el('span', '', dayText(v.t)), el('span', '', playingText(v)), el('span', '', `${Math.max(1, Math.round(v.s / 60))} min`), el('b', '', v.acc === null ? '' : `${v.acc}%`));
+    return li;
+  }));
+  $('forget').hidden = !p.last;
+  $('remove').hidden = !['mine', 'saved'].includes(item.kind);
   $('options').showModal();
+  $('options').scrollTop = 0;
+};
+$('piano').onchange = (e) => { settings.sound = e.target.value; saveSettings(); };
+$('restart').onclick = () => {
+  $('options').close();
+  newSession();
+  sayState();
+};
+$('forget').onclick = () => {
+  if (!confirm(`Remove “${item.title}” from Sessions? Its history and best score are deleted too.`)) return;
+  forget(item.id);
+  $('options').close();
+  showLibrary();
+};
+$('remove').onclick = async () => {
+  if (!confirm(`Delete “${item.title}” from this phone? This can’t be undone.`)) return;
+  await deleteScore(item.id);
+  await loadMine();
+  $('options').close();
+  showLibrary();
 };
 $('speed').oninput = (e) => {
   opts.speed = e.target.value / 100;
   session.speed = opts.speed;
-  $('speed-out').textContent = e.target.value + '%';
+  $('speed-out').textContent = $('speed-now').textContent = e.target.value + '%';
 };
 $('speed').onchange = () => updateProgress(item.id, { speed: opts.speed });
 const sectionChanged = (moved) => {
@@ -732,19 +757,22 @@ const micProblem = (e) => (e.name === 'NotAllowedError'
   ? 'The microphone is blocked. Allow it for this app in your phone’s Settings, then try again.'
   : `Couldn’t start the microphone. ${e.message}`);
 
+const pianos = () => [{ id: '', name: 'Any piano (not tuned)' }, ...settings.sounds];
+
 function showSounds() {
-  const s = currentSound();
-  $('sounds').replaceChildren(...[{ id: '', name: 'Standard piano' }, ...settings.sounds].map(({ id, name }) => {
+  $('sounds').replaceChildren(...pianos().map(({ id, name }) => {
     const b = el('button', 'sound', name);
     b.setAttribute('role', 'radio');
     b.setAttribute('aria-checked', id === settings.sound);
-    b.onclick = () => { settings.sound = id; saveSettings(); showSounds(); mic.detector?.setInstrument(currentSound()); mic.detector?.setSensitivity(currentSound().sensitivity); };
+    b.onclick = () => { settings.sound = id; saveSettings(); showSounds(); useSound(); };
     return b;
   }));
-  $('sens').value = s.sensitivity;
-  $('a4').value = s.a4;
-  $('a4-out').textContent = s.a4 + ' Hz';
-  $('sound-remove').hidden = !settings.sound;
+  $('sens').value = currentSound().sensitivity;
+  $('retune').hidden = $('sound-remove').hidden = !settings.sound;
+}
+function useSound() {
+  mic.detector?.setInstrument(currentSound());
+  mic.detector?.setSensitivity(currentSound().sensitivity);
 }
 
 async function openKeyboard() {
@@ -760,39 +788,55 @@ async function openKeyboard() {
     $('mic-help').textContent = micProblem(e);
   }
 }
-$('mic-open').onclick = openKeyboard;
+$('mic-open').onclick = () => (settings.sounds.length ? openKeyboard() : openLesson());
 $('mic').addEventListener('close', () => mic.stop());
 $('sens').oninput = (e) => { currentSound().sensitivity = +e.target.value; saveSettings(); mic.detector?.setSensitivity(+e.target.value); };
-$('a4').oninput = (e) => { currentSound().a4 = +e.target.value; $('a4-out').textContent = e.target.value + ' Hz'; };
-$('a4').onchange = () => { saveSettings(); mic.detector?.setInstrument(currentSound()); };
 $('sound-remove').onclick = () => {
-  if (!confirm(`Delete the sound “${currentSound().name}”? You would have to teach it again.`)) return;
+  if (!confirm(`Delete “${currentSound().name}”? You would have to tune it again.`)) return;
   settings.sounds = settings.sounds.filter((s) => s.id !== settings.sound);
   settings.sound = '';
   saveSettings();
   showSounds();
-  mic.detector?.setInstrument(currentSound());
+  useSound();
 };
 
-// ---------- Teaching a sound ----------
+// ---------- Tuning to a piano ----------
 
-let lesson = null; // the Teacher while a lesson is running
-$('teach-open').onclick = () => {
-  $('mic').close();
+let lesson = null; // the Teacher while a tuning is running
+let retuning = null; // the piano being tuned again, if any
+function openLesson(piano = null) {
+  retuning = piano;
   lesson = null;
+  if ($('mic').open) $('mic').close();
   showLesson();
   $('teach').showModal();
-};
+}
+$('teach-open').onclick = () => openLesson();
+$('retune').onclick = () => openLesson(currentSound());
 $('teach').addEventListener('close', () => {
   lesson = null;
   if (!$('mic').open) mic.stop(); // after saving, My keyboard is already listening again
 });
 
-function where(midi) {
-  const n = (midi - 60) / 12;
-  if (!n) return 'middle C';
-  const words = ['', 'one octave', 'two octaves'][Math.abs(n)];
-  return words ? `${words} ${n < 0 ? 'below' : 'above'} middle C` : '';
+const isBlack = (m) => [1, 3, 6, 8, 10].includes(m % 12);
+const count = (n, word) => `${['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven'][n] ?? n} ${word}${n === 1 ? '' : 's'}`;
+
+/** How to find the keys, for someone who doesn't know their names. */
+function directions({ midis, from, soft, back }) {
+  if (soft) return ['Now very softly', 'Play the blue key in the middle again, as softly as you ever would.'];
+  if (midis.length > 3) return ['Both hands together', 'Left hand: the blue key on the left. Right hand: the three on the right. Press all four at once and hold them.'];
+  if (midis.length > 1) return ['Three keys at once', 'Press the three blue keys together and hold them.'];
+  if (from === undefined) return ['Start in the middle', 'Find the two black keys closest to the middle of your keyboard. Press the white key just to the left of them, and hold it for a second.'];
+  let steps = 0;
+  for (let m = Math.min(from, midis[0]); m < Math.max(from, midis[0]); m++) if (!isBlack(m)) steps++;
+  return [back ? 'Back to the middle' : 'Play the blue key', `${back ? 'The green key is the one you started with. From there' : 'From the green key'}, go ${count(steps, 'white key')} to the ${midis[0] > from ? 'right' : 'left'}. Hold it for a second.`];
+}
+function whatWentWrong({ problem, by }) {
+  if (problem === 'chord') return 'Musia didn’t hear all of them. Press the blue keys at the same time, and a little firmer.';
+  if (problem === 'unclear' || !by) return 'That wasn’t clear. Play only the blue key, and hold it for a second.';
+  const side = by > 0 ? 'right' : 'left';
+  if (Math.abs(by) === 12) return `Nearly: that was the same kind of key, but too far to the ${side}. Try the next one like it to the ${by > 0 ? 'left' : 'right'}.`;
+  return `That was too far to the ${side}. Look at the picture and try the blue key.`;
 }
 
 function showLesson(problem = '') {
@@ -803,32 +847,33 @@ function showLesson(problem = '') {
   $('teach-skip').hidden = state !== 'play';
   $('teach-name').hidden = !learned;
   $('teach-go').hidden = playing || state === 'quiet';
+  const put = (title, text) => { $('teach-title').textContent = title; $('teach-text').textContent = text; };
   if (state === 'intro') {
-    $('teach-title').textContent = 'Teach Musia a sound';
-    $('teach-text').textContent = problem || `Choose the sound you want to practise with on your keyboard, and put the phone where it usually stands. Musia then asks for ${LESSON.length} single notes. It takes less than a minute.`;
-    $('teach-go').textContent = 'Begin';
+    put('Tune Musia to your keyboard', problem || 'Musia shows you which keys to press and learns how your piano sounds. You don’t need to know any notes. It takes about a minute. Put the phone where it usually stands when you play.');
+    $('teach-go').textContent = problem ? 'Try again' : 'Let’s go';
     $('teach-go').onclick = beginLesson;
   } else if (state === 'quiet') {
-    $('teach-title').textContent = 'Quiet, please';
-    $('teach-text').textContent = 'Musia is listening to the room. Don’t play yet.';
+    put('Quiet for a moment', 'Musia is listening to the room. Don’t play yet.');
   } else if (playing) {
-    $('teach-title').textContent = state === 'release' ? (lesson.problem ? 'Not quite' : 'Got it') : state === 'hold' ? 'Listening' : 'Play this key';
-    $('teach-text').textContent = state === 'hold' ? 'Keep holding it.'
-      : state === 'release' ? (lesson.problem ? 'Let go.' : 'Let go, and get ready for the next one.')
-        : { other: 'That sounded like another key. Try the coloured one again.', unclear: 'That wasn’t clear. Play only this key, and hold it for a second.' }[lesson.problem] ?? 'Hold it for about a second, at your normal loudness.';
-    const name = midiName(lesson.midi), hint = where(lesson.midi);
-    $('teach-note').textContent = name;
-    $('teach-step').textContent = [`Note ${lesson.index + 1} of ${LESSON.length}`, hint].filter(Boolean).join(', ');
-    $('teach-keys').setAttribute('aria-label', `Keyboard with ${name} marked`);
-    drawKeys(lesson.midi);
+    const { task } = lesson, [title, text] = directions(task);
+    if (state === 'hold') put('Listening', 'Keep holding.');
+    else if (state === 'release') put(lesson.problem ? 'Not quite' : 'Got it', 'Let go.');
+    else put(lesson.problem ? 'Try once more' : title, lesson.problem ? whatWentWrong(lesson.problem) : text);
+    $('teach-skip').textContent = task.midis.length > 1 || task.soft ? 'Skip this' : 'My keyboard doesn’t have this key';
+    $('teach-steps').replaceChildren(...LESSON.map((_, i) => el('i', i < lesson.index || (i === lesson.index && state === 'release' && !lesson.problem) ? 'done' : i === lesson.index ? 'now' : '')));
+    $('teach-steps').setAttribute('aria-label', `Step ${lesson.index + 1} of ${LESSON.length}`);
+    $('teach-keys').setAttribute('aria-label', `Keyboard with ${task.midis.map((m) => midiName(m)).join(', ')} marked`);
+    drawKeys(task, state === 'release' && !lesson.problem);
   } else if (learned) {
-    $('teach-title').textContent = 'Musia knows this sound now';
-    $('teach-text').textContent = 'Give it a name. If you change the sound on your keyboard, choose the matching one under My keyboard, or teach a new one.';
-    $('sound-name').value = settings.sounds.length ? `Sound ${settings.sounds.length + 1}` : 'My keyboard';
-    $('teach-go').textContent = 'Save and try it';
+    put('Your piano is tuned', 'Give it a name. If your keyboard has several piano sounds, you can tune each one and switch between them under My keyboard.');
+    $('sound-name').value = retuning?.name ?? (settings.sounds.length ? `Piano ${settings.sounds.length + 1}` : 'My piano');
+    $('teach-go').textContent = 'Save';
     $('teach-go').onclick = () => {
-      const id = 's' + Date.now().toString(36);
-      settings.sounds.push({ id, name: $('sound-name').value.trim() || 'My keyboard', ...learned });
+      const name = $('sound-name').value.trim() || 'My piano';
+      const old = retuning && settings.sounds.find((s) => s.id === retuning.id);
+      const id = old?.id ?? 's' + Date.now().toString(36);
+      if (old) Object.assign(old, { name, ...learned });
+      else settings.sounds.push({ id, name, ...learned });
       settings.sound = id;
       saveSettings();
       mic.stop();
@@ -836,8 +881,7 @@ function showLesson(problem = '') {
       openKeyboard();
     };
   } else {
-    $('teach-title').textContent = 'That wasn’t enough notes';
-    $('teach-text').textContent = 'Musia needs at least four of them to learn a sound.';
+    put('That wasn’t enough notes', 'Musia needs at least four single notes to learn how a piano sounds.');
     $('teach-go').textContent = 'Start again';
     $('teach-go').onclick = beginLesson;
   }
@@ -860,25 +904,41 @@ async function beginLesson() {
 }
 $('teach-skip').onclick = () => lesson?.skip();
 
-/** A 61-key keyboard with one key marked. */
-function drawKeys(midi) {
+/** The part of the keyboard the player needs: blue keys to press, green where they come from. */
+function drawKeys({ midis, from }, right) {
   const c = $('teach-keys'), dpr = Math.min(3, devicePixelRatio || 1), w = c.clientWidth, h = c.clientHeight;
   c.width = w * dpr;
   c.height = h * dpr;
   const g = c.getContext('2d');
   g.scale(dpr, dpr);
-  const black = (m) => [1, 3, 6, 8, 10].includes(m % 12);
-  const kw = w / 36;
-  let x = 0;
-  const later = [];
-  for (let m = 36; m <= 96; m++) {
-    if (black(m)) { later.push([m, x - kw * 0.32]); continue; }
-    g.fillStyle = m === midi ? theme.hand.R.main : theme.whiteKey;
-    g.fillRect(x + 0.5, 0, kw - 1, h);
-    if (m === 60) { g.fillStyle = m === midi ? theme.onBar : theme.felt; g.beginPath(); g.arc(x + kw / 2, h - 8, 2.5, 0, 7); g.fill(); }
-    x += kw;
-  }
-  for (const [, at] of later) { g.fillStyle = theme.blackKey; g.fillRect(at, 0, kw * 0.64, h * 0.6); }
+  const all = from === undefined ? midis : [...midis, from];
+  // Whole groups of keys on both sides, so that the pattern of black keys can be recognised
+  let lo = Math.min(...all) - 5, hi = Math.max(...all) + 5;
+  while (lo % 12 !== 0 && lo % 12 !== 5) lo--;
+  while (hi % 12 !== 4 && hi % 12 !== 11) hi++;
+  const whites = [];
+  for (let m = lo; m <= hi; m++) if (!isBlack(m)) whites.push(m);
+  const kw = w / whites.length;
+  const colour = (m) => (midis.includes(m) ? (right ? theme.right : theme.hand.R.main) : m === from ? theme.right : theme.whiteKey);
+  whites.forEach((m, i) => {
+    g.fillStyle = colour(m);
+    g.beginPath();
+    g.roundRect(i * kw + 1, 0, kw - 2, h, [0, 0, 5, 5]);
+    g.fill();
+    if (midis.includes(m)) {
+      g.fillStyle = '#fff';
+      g.beginPath();
+      g.arc((i + 0.5) * kw, h - kw * 0.62, Math.min(11, kw * 0.3), 0, 7);
+      g.fill();
+    }
+  });
+  whites.forEach((m, i) => {
+    if (!isBlack(m + 1) || m + 1 > hi) return;
+    g.fillStyle = theme.blackKey;
+    g.beginPath();
+    g.roundRect((i + 1) * kw - kw * 0.31, 0, kw * 0.62, h * 0.6, [0, 0, 4, 4]);
+    g.fill();
+  });
 }
 
 // ---------- Frame loop ----------
@@ -906,6 +966,7 @@ function frame(ms) {
       if (clock - lastHit < 60) unsaved += dt; // a forgotten phone isn't practice
       $('meter').style.backgroundSize = `${mic.level * 100}% 100%`;
     }
+    if (goingBack) glideBack(dt);
     if (session.pos !== lastPos || clock < wakeUntil) {
       if (session.pos !== lastPos) redraw();
       lastPos = session.pos;
@@ -917,21 +978,21 @@ function frame(ms) {
 
 function drawViews() {
   const listening = mode === 'listen';
-  const bar = listening ? measureAt(score, session.pos) : session.bar;
+  const bar = look !== null ? measureAt(score, Math.min(look, score.end - 1)) : listening ? measureAt(score, session.pos) : session.bar;
   const part = opts.from > 0 || opts.to < score.measures.length - 1;
-  const where = `Bar ${bar + 1} of ${score.measures.length}` + (part ? `, ${opts.loop ? 'repeating' : 'section'} ${opts.from + 1}–${opts.to + 1}` : '') + (opts.speed !== 1 ? `, ${Math.round(opts.speed * 100)}% speed` : '');
+  const where = `Bar ${bar + 1} of ${score.measures.length}` + (part ? `, ${opts.loop ? 'repeating' : 'section'} ${opts.from + 1}–${opts.to + 1}` : '');
   if ($('where').textContent !== where) $('where').textContent = where;
   if (settings.view !== 'bars') {
     const range = part ? [opts.from, opts.to] : null;
     // The sheet cursor sits on the note to play; only the bars glide up to it
     const pos = listening ? session.pos : session.step?.tick ?? session.steps.at(-1).tick;
-    sheet.draw({ pos, colour: sheetColour, range }, theme);
+    sheet.draw({ pos, look, colour: sheetColour, range }, theme);
   }
   if (settings.view !== 'sheet') {
     const next = listening
       ? [...chosen].filter((n) => n.start <= session.pos && n.start + n.dur * 0.95 > session.pos)
       : session.step?.notes ?? [];
-    bars.draw({ pos: session.pos, now: clock, next, heard: listening ? null : session.heard }, theme);
+    bars.draw({ pos: look ?? session.pos, now: clock, next, heard: listening ? null : session.heard }, theme);
   }
 }
 

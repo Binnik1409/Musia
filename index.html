@@ -40,7 +40,7 @@
     <div id="list"></div>
   </main>
   <nav class="tabs" aria-label="Main">
-    <button data-tab="sessions"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.9M4 4v4.5h4.5M12 7.5V12l3 2"/></svg>My sessions</button>
+    <button data-tab="sessions"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.9M4 4v4.5h4.5M12 7.5V12l3 2"/></svg>Sessions</button>
     <button data-tab="music"><svg viewBox="0 0 24 24"><path d="M9 18V5.5l10-2V16"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg>Music</button>
     <button data-tab="practices"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="1.5"/><path d="M9.2 12v7M14.8 12v7M9.2 5v7M14.8 5v7"/><path d="M7.7 5h3v7h-3zM13.3 5h3v7h-3z" fill="currentColor"/></svg>Practices</button>
   </nav>
@@ -52,14 +52,21 @@
     <div class="now"><h2 id="title"></h2><p id="where"></p></div>
   </header>
   <div class="switches">
-    <div class="seg" data-opt="view" role="group" aria-label="View">
+    <div class="seg" data-opt="view" role="group" aria-label="What to see">
       <button data-v="sheet">Sheet</button><button data-v="split">Both</button><button data-v="bars">Bars</button>
     </div>
-    <button id="options-open"><span id="playing"></span><svg viewBox="0 0 24 24"><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.6"/><circle cx="8" cy="16" r="2.6"/></svg></button>
+    <div class="seg" data-opt="hands" role="group" aria-label="Hands">
+      <button data-v="L" aria-label="Left hand"><i class="dot l"></i>Left</button><button data-v="RL" aria-label="Both hands"><i class="dot l"></i><i class="dot r"></i>Both</button><button data-v="R" aria-label="Right hand"><i class="dot r"></i>Right</button>
+    </div>
+    <div class="seg" data-opt="part" role="group" aria-label="Notes to play">
+      <button data-v="all">All notes</button><button data-v="chords">Chords</button><button data-v="single">Single notes</button>
+    </div>
+    <button id="options-open" aria-label="Speed and more options"><span id="speed-now"></span><svg viewBox="0 0 24 24"><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.6"/><circle cx="8" cy="16" r="2.6"/></svg></button>
   </div>
   <div id="stage">
-    <canvas id="sheet" aria-label="Sheet music. Tap a bar to jump to it."></canvas>
-    <canvas id="bars" aria-label="Falling notes and keyboard"></canvas>
+    <canvas id="sheet" aria-label="Sheet music. Drag to look around. Press and hold a note to carry on from there."></canvas>
+    <canvas id="bars" aria-label="Falling notes and keyboard. Drag to look around. Press and hold a note to carry on from there."></canvas>
+    <i id="holding" hidden></i>
   </div>
   <footer class="controls">
     <p id="status" aria-live="polite"><i id="meter"></i><span id="status-text"></span></p>
@@ -69,48 +76,20 @@
   </footer>
 </main>
 
-<dialog id="setup" aria-labelledby="setup-title">
-  <form method="dialog"><button class="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></form>
-  <h3 id="setup-title"></h3>
-  <p id="setup-by" class="by"></p>
-  <div class="choice"><span>Hands</span>
-    <div class="seg" data-opt="hands" role="group" aria-label="Hands">
-      <button data-v="L"><i class="dot l"></i>Left</button><button data-v="RL">Both</button><button data-v="R"><i class="dot r"></i>Right</button>
-    </div></div>
-  <div class="choice"><span>Notes</span>
-    <div class="seg" data-opt="part" role="group" aria-label="Notes">
-      <button data-v="all">All</button><button data-v="chords">Chords</button><button data-v="single">Single notes</button>
-    </div></div>
-  <p class="help part-help"></p>
-  <div class="choice"><span>Show</span>
-    <div class="seg" data-opt="view" role="group" aria-label="Show">
-      <button data-v="sheet">Sheet music</button><button data-v="split">Both</button><button data-v="bars">Bars</button>
-    </div></div>
-  <button id="setup-go" class="main"></button>
-  <button id="setup-restart" class="quiet">Start from the beginning</button>
-  <section id="setup-past"><h4>Earlier sessions</h4><ul id="setup-log"></ul></section>
-  <button id="forget" class="danger">Remove from My sessions</button>
-  <button id="remove" class="danger">Delete this song from the phone</button>
-</dialog>
-
 <dialog id="options">
-  <h3>What to play</h3>
-  <div class="choice"><span>Hands</span>
-    <div class="seg" data-opt="hands" role="group" aria-label="Hands">
-      <button data-v="L"><i class="dot l"></i>Left</button><button data-v="RL">Both</button><button data-v="R"><i class="dot r"></i>Right</button>
-    </div></div>
-  <div class="choice"><span>Notes</span>
-    <div class="seg" data-opt="part" role="group" aria-label="Notes">
-      <button data-v="all">All</button><button data-v="chords">Chords</button><button data-v="single">Single notes</button>
-    </div></div>
-  <p class="help part-help"></p>
+  <form method="dialog"><button class="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></form>
+  <h3>Options</h3>
   <label class="row"><span>Speed <output id="speed-out"></output></span><input type="range" id="speed" min="30" max="130" step="5"></label>
   <div class="row"><span>Section</span>
     <span class="section">bar <select id="from" aria-label="From bar"></select> to <select id="to" aria-label="To bar"></select></span></div>
   <label class="row"><span>Repeat the section</span><input type="checkbox" id="loop" class="switch"></label>
+  <label class="row" id="piano-row"><span>Piano</span><select id="piano"></select></label>
   <label class="row"><span>Show note names</span><input type="checkbox" id="names" class="switch"></label>
   <label class="row"><span>Show finger numbers</span><input type="checkbox" id="fingers" class="switch"></label>
-  <form method="dialog"><button class="main">Done</button></form>
+  <button id="restart" class="second">Start from the beginning</button>
+  <section id="past"><h4>Earlier sessions</h4><ul id="log"></ul></section>
+  <button id="forget" class="danger">Remove from Sessions</button>
+  <button id="remove" class="danger">Delete this song from the phone</button>
 </dialog>
 
 <dialog id="finish">
@@ -118,24 +97,24 @@
   <p id="finish-note"></p>
   <button id="drill" class="main"></button>
   <button id="again" class="main">Play again</button>
-  <button id="leave" class="quiet">Back to My sessions</button>
+  <button id="leave" class="quiet">Back to Sessions</button>
 </dialog>
 
 <dialog id="mic" aria-labelledby="mic-title">
   <form method="dialog"><button class="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></form>
   <h3 id="mic-title">My keyboard</h3>
-  <p class="help">Which sound is your keyboard set to?</p>
-  <div id="sounds" role="radiogroup" aria-label="Keyboard sound"></div>
-  <button id="teach-open" class="second">Teach Musia a new sound</button>
-  <h4>Check what it hears</h4>
+  <p class="help">Which piano are you playing?</p>
+  <div id="sounds" role="radiogroup" aria-label="Piano"></div>
+  <button id="teach-open" class="second">Add another piano</button>
+  <h4>Check what Musia hears</h4>
   <p class="help">Play a few single notes. Their names should show up here.</p>
   <p id="mic-note">–</p>
   <div class="wide-meter"><i id="mic-meter"></i></div>
   <p id="mic-help" class="help"></p>
   <label class="row"><span>Sensitivity</span><input type="range" id="sens" min="0" max="1" step="0.05"></label>
-  <p class="help">Turn it up if soft notes are missed. Turn it down if the app reacts to noise.</p>
-  <label class="row"><span>Tuning <output id="a4-out"></output></span><input type="range" id="a4" min="430" max="450" step="0.1"></label>
-  <button id="sound-remove" class="danger" hidden>Delete this sound</button>
+  <p class="help">The tuning sets this for you. Turn it up if soft notes are missed, or down if Musia reacts to noise.</p>
+  <button id="retune" class="quiet">Tune this piano again</button>
+  <button id="sound-remove" class="danger">Delete this piano</button>
 </dialog>
 
 <dialog id="teach" aria-labelledby="teach-title">
@@ -143,14 +122,13 @@
   <h3 id="teach-title"></h3>
   <p id="teach-text" class="help" aria-live="polite"></p>
   <div id="teach-lesson">
-    <p id="teach-note"></p>
     <canvas id="teach-keys" role="img"></canvas>
     <div class="wide-meter"><i id="teach-meter"></i></div>
-    <p id="teach-step" class="help"></p>
+    <div id="teach-steps" role="img"></div>
   </div>
-  <label id="teach-name" class="choice"><span>Name of this sound</span><input id="sound-name" maxlength="30" autocomplete="off" placeholder="For example Grand piano"></label>
+  <label id="teach-name" class="choice"><span>Name of this piano</span><input id="sound-name" maxlength="30" autocomplete="off" placeholder="For example Grand piano"></label>
   <button id="teach-go" class="main"></button>
-  <button id="teach-skip" class="quiet">My keyboard doesn’t have this key</button>
+  <button id="teach-skip" class="quiet"></button>
 </dialog>
 
 <input type="file" id="file" multiple hidden>

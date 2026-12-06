@@ -1,0 +1,179 @@
+// The guided tuning: asks for notes one by one and builds a profile of the keyboard from them.
+import { Detector } from './detector.js';
+import { measure } from './instrument.js';
+import { N, Spectrum } from './spectrum.js';
+
+// Starts at middle C, goes up, then down. It fits keyboards from 49 keys.
+// from: the key the player can count from
+export const LESSON = [
+  { midis: [60] }, { midis: [67], from: 60 }, { midis: [72], from: 67 }, { midis: [79], from: 72 }, { midis: [84], from: 79 },
+  { midis: [55], from: 60, back: true }, { midis: [48], from: 55 }, { midis: [43], from: 48 }, { midis: [36], from: 43 },
+  { midis: [60], soft: true },
+  { midis: [60, 64, 67] }, { midis: [55, 59, 62] }, { midis: [48, 60, 64, 67] },
+];
+const EASE = [1, 0.8, 0.65]; // how lenient to be with chords, strictest first
+
+/** Runs the lesson on live sound. onChange() is called whenever state, index or problem changes. */
+export class Teacher {
+  constructor(sampleRate, { lesson = LESSON, onChange = () => {} } = {}) {
+    Object.assign(this, { sr: sampleRate, lesson, onChange });
+    this.fft = new Spectrum(sampleRate);
+    this.hop = Math.round(sampleRate / 47);
+    this.ring = new Float32Array(N);
+    this.fill = 0;
+    this.sinceHop = 0;
+    this.notes = [];
+    this.index = 0;
+    this.state = 'quiet'; // quiet | play | hold | release | done
+    this.time = 0;
+    this.since = 0;
+    this.level = 0;
+    this.problem = null; // why the last try wasn't used: { problem: 'other' | 'unclear' | 'chord', by }
+    this.tries = 0;
+    this.noise = new Float64Array(this.fft.bins);
+    this.frames = 0;
+    this.noisePeak = 0;
+    this.recent = [];
+    this.tape = []; // the last moments of sound, to check chords with
+    this.softest = null;
+    this.ease = 1;
+  }
+
+  get task() { return this.lesson[this.index]; }
+  get #chord() { return this.task?.midis.length > 1; }
+
+  #go(state) {
+    this.state = state;
+    this.since = this.time;
+    this.frames = 0;
+    this.onChange();
+  }
+
+  #next() {
+    this.index++;
+    this.tries = 0;
+    this.problem = null;
+    this.#go(this.index < this.lesson.length ? 'play' : 'done');
+  }
+
+  /** Leave out something the player can't or won't play. */
+  skip() {
+    if (this.state === 'quiet' || this.state === 'done') return;
+    this.recent = [];
+    this.#next();
+  }
+
+  process(samples) {
+    this.tape.push(samples.slice());
+    if (this.state !== 'hold') while (this.tape.length * samples.length > this.sr * 0.6) this.tape.shift();
+    for (let i = 0; i < samples.length; i++) {
+      this.ring[this.fill] = samples[i];
+      this.fill = (this.fill + 1) % N;
+      if (++this.sinceHop >= this.hop) {
+        this.sinceHop = 0;
+        this.time += this.hop / this.sr;
+        this.#look();
+      }
+    }
+  }
+
+  #look() {
+    const mag = this.fft.read(this.ring, this.fill);
+    let peak = 0, sum = 0;
+    for (let b = 4; b < mag.length; b++) { if (mag[b] > peak) peak = mag[b]; sum += mag[b]; }
+    this.level = Math.min(1, Math.max(0, 1 + Math.log10(peak + 1e-9) / 4));
+    const passed = this.time - this.since;
+
+    if (this.state === 'quiet') {
+      if (passed < 0.4) return; // the tap on the button, and the window filling up
+      this.frames++;
+      for (let b = 0; b < mag.length; b++) this.noise[b] += (mag[b] - this.noise[b]) / this.frames;
+      this.noisePeak = Math.max(this.noisePeak, peak);
+      if (passed > 1.9) { this.noiseSum = this.noise.reduce((a, b) => a + b, 0); this.#go('play'); }
+    } else if (this.state === 'play') {
+      // A strike: clearly louder than the room and than a few frames ago
+      this.recent.push({ sum, mag: mag.slice() });
+      if (this.recent.length > 6) this.recent.shift();
+      const before = this.recent[0], louder = this.task.soft ? 1.25 : 2;
+      if (this.recent.length === 6 && sum > this.noiseSum * louder && sum > before.sum * Math.min(1.6, louder) && peak > Math.max(0.0004, this.noisePeak * 2.5)) {
+        this.before = before.mag;
+        this.sound = new Float64Array(mag.length);
+        this.peak = 0;
+        this.#go('hold');
+      }
+    } else if (this.state === 'hold') {
+      if (passed < 0.04) return;
+      this.frames++;
+      this.peak = Math.max(this.peak, peak);
+      for (let b = 0; b < mag.length; b++) this.sound[b] += (mag[b] - this.sound[b]) / this.frames;
+      if (passed > (this.#chord ? 0.7 : 0.5)) {
+        this.problem = this.#chord ? this.#hearChord() : this.#hearNote();
+        this.tries++;
+        this.held = this.peak;
+        this.recent = [];
+        this.#go('release');
+      }
+    } else if (this.state === 'release') {
+      // Wait for the note to fade, so it doesn't get mixed into the next one
+      if (passed > 0.25 && (peak < this.held * 0.2 || passed > 2)) {
+        // The softness and the chords only fine-tune, so don't get stuck there
+        if (this.problem && !((this.#chord || this.task.soft) && this.tries >= 3)) this.#go('play');
+        else this.#next();
+      }
+    }
+  }
+
+  #hearNote() {
+    const { sound, noise, before, task } = this;
+    // Take away the room and whatever was still ringing from the note before
+    for (let b = 0; b < sound.length; b++) sound[b] = b < 4 ? 0 : Math.max(0, sound[b] - Math.max(noise[b], before[b] * 0.7));
+    const note = measure(sound, task.midis[0], this.sr, this.notes.length ? this.#tune() : null);
+    if (task.soft) {
+      if (note.problem === 'other') return note;
+      this.softest = this.peak;
+      return null;
+    }
+    if (note.problem) return note;
+    this.notes.push({ ...note, peak: this.peak });
+    return null;
+  }
+
+  /** Would the app hear this chord with what it has learned? If not, see whether being more lenient helps. */
+  #hearChord() {
+    const profile = this.result();
+    if (!profile) return null;
+    for (const ease of EASE) {
+      if (ease > this.ease) continue;
+      const d = new Detector(this.sr, { ...profile, ease });
+      d.expected = new Set(this.task.midis);
+      const heard = new Set();
+      for (const part of this.tape) for (const n of d.process(part)) heard.add(n.midi);
+      if (this.task.midis.every((m) => heard.has(m))) { this.ease = ease; return null; }
+    }
+    return { problem: 'chord' };
+  }
+
+  #tune() {
+    const cents = this.notes.map((n) => n.cents).sort((a, b) => a - b);
+    return cents[cents.length >> 1];
+  }
+
+  /** What was learned, ready to be stored and given to the Detector. */
+  result() {
+    const { notes } = this;
+    if (notes.length < 4) return null;
+    const offset = this.#tune();
+    // Ignore sounds well below the softest playing, and the noise of the room
+    const soft = Math.min(this.softest ?? Infinity, ...notes.map((n) => n.peak * 0.3));
+    const gate = Math.max(this.noisePeak * 2, soft * 0.2);
+    const round = (x, d) => +x.toPrecision(d);
+    return {
+      a4: Math.round(440 * 2 ** (offset / 1200) * 10) / 10,
+      sensitivity: Math.round(20 * Math.min(1, Math.max(0, Math.log(gate / 0.02) / Math.log(0.02)))) / 20,
+      ease: this.ease,
+      notes: notes.map((n) => ({
+        midi: n.midi, cents: round(n.cents - offset, 3), stiff: round(n.stiff, 3), off: n.off.map((x) => round(x, 3)), amps: n.amps.map((a) => round(a, 3)),
+      })).sort((a, b) => a.midi - b.midi),
+    };
+  }
+}

@@ -21,7 +21,7 @@ const HARMONIC = [12, 19, 24, 28, 31, 34, 36];
 export const harmonicallyRelated = (a, b) => HARMONIC.includes(Math.abs(a - b));
 
 export class Detector {
-  constructor(sampleRate, { a4 = 440, sensitivity = 0.5, notes } = {}) {
+  constructor(sampleRate, { a4 = 440, sensitivity = 0.5, notes, ease } = {}) {
     this.sr = sampleRate;
     this.hop = Math.round(sampleRate / 47);
     this.ring = new Float32Array(N);
@@ -33,7 +33,7 @@ export class Detector {
     this.fft = new Spectrum(sampleRate);
     this.bins = this.fft.bins;
     this.mag = this.fft.mag;
-    this.setInstrument({ a4, notes });
+    this.setInstrument({ a4, notes, ease });
     this.act = new Float64Array(KEYS);
     this.ref = new Float64Array(KEYS);
     this.rise = new Float64Array(KEYS);
@@ -49,7 +49,8 @@ export class Detector {
   }
 
   /** Work out what each key looks like in the spectrum; notes are what instrument.js learned, if anything. */
-  setInstrument({ a4 = 440, notes } = {}) {
+  setInstrument({ a4 = 440, notes, ease = 1 } = {}) {
+    this.ease = ease; // below 1, chords are accepted more easily
     const { bins, sr, fft } = this;
     const { shape, R, Q } = fft.tone();
     const sound = soundOf(notes);
@@ -136,8 +137,8 @@ export class Detector {
     if (!want) return T_OTHER;
     if (this.expected.size === 1) return T_SINGLE;
     // Notes an octave or twelfth above another chord note blend into it
-    for (const d of [12, 19, 24, 31]) if (this.expected.has(midi - d)) return T_MASKED;
-    return T_CHORD;
+    for (const d of [12, 19, 24, 31]) if (this.expected.has(midi - d)) return T_MASKED * this.ease;
+    return T_CHORD * this.ease;
   }
 
   /** True if this key's jump is better explained by another key that wasn't asked for. */

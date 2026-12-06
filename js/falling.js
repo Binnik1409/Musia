@@ -45,6 +45,11 @@ export class FallingView {
     this.keys = null;
   }
 
+  /** Pixels per tick, and the point in the music at a height on the screen when the keys are at pos. */
+  get scale() { return Math.max(0.9, Math.min(1.9, this.top / (TPQ * 5))); }
+  tickAt(y, pos) { return pos + (this.top - y) / this.scale; }
+  onKeys(y) { return !this.keys || y >= this.top; }
+
   flash(midi, kind, now) { this.flashes.set(midi, { kind, until: now + FLASH * (kind === 'wrong' ? 1.6 : 1) }); }
 
   resize() {
@@ -91,7 +96,7 @@ export class FallingView {
     if (!this.keys) this.#place();
     const { ctx, dpr, w, top } = this;
     const { score, notes } = this;
-    const ppt = Math.max(0.9, Math.min(1.9, top / (TPQ * 5)));
+    const ppt = this.scale;
     const yOf = (t) => top - (t - state.pos) * ppt;
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
