@@ -39,8 +39,6 @@ Drag the music to look around. It goes back to your place after a moment, unless
 
 ## Add your own music
 
-Search for a song under **Music** and tap **Find on MuseScore** to get it from there with your own account. Musia waits with the next step while you download it.
-
 **Learn the chords by listening** makes a practice from a recording: play the song near the phone, or choose a sound file. Musia finds the beat and the major and minor chords. It doesn't write down the melody, and real songs won't come out perfectly.
 
 **Music → Add music file** takes `.mid`, `.musicxml`, `.xml` and `.mxl`. MusicXML gives the best sheet music, because MIDI files don't contain note spelling or fingering, and sometimes not which hand plays what.
@@ -55,6 +53,7 @@ Plain HTML, CSS and JavaScript with no build step.
 - `tests/songs.html` measures how well chords are found in made-up songs
 - `tests/fake-mic.js` lets you try the app without a piano
 - `songs.json`, the list of online songs, is made by `tools/make-songs.py`
+- `js/features.js` switches finished parts on and off, such as the help with getting songs from MuseScore
 - New files must be added to the list in `sw.js` to work offline
 
 The online scores come from the [MuseTrainer library](https://github.com/musetrainer/library) and from selections of [PDMX](https://zenodo.org/records/15571083) (Long, Novack, Berg-Kirkpatrick and McAuley, CC BY 4.0) in [pd-score-corpus](https://github.com/GCraftsman/pd-score-corpus) and [magic-music-notes](https://github.com/owoswsoffical-debug/magic-music-notes). Only music by composers who died long ago and traditional songs is listed.

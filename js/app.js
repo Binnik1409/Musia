@@ -6,6 +6,7 @@ import { Session } from './engine.js';
 import { Mic, Synth } from './audio.js';
 import { LESSON, Teacher } from './lesson.js';
 import { CHORDS, Recording, chordScore, findChords } from './chords.js';
+import { FEATURES } from './features.js';
 import { catalogue, download, matches, plain } from './songs.js';
 import { SheetView } from './sheet.js';
 import { FallingView } from './falling.js';
@@ -174,16 +175,19 @@ function listMusic() {
 function addOwn(title, wanted = '') {
   const box = el('div', 'add');
   box.append(el('h2', '', title));
-  box.append(el('p', '', wanted ? 'Musia’s own search covers older music that is free to share. MuseScore has most modern songs.'
+  box.append(el('p', '', wanted ? `The search covers older music that is free to share.${FEATURES.musescore ? ' MuseScore has most modern songs.' : ' For newer songs, let Musia learn the chords from a recording, or add a file you have.'}`
     : 'Musia opens MusicXML (.musicxml, .mxl) and MIDI (.mid) files. They stay on this phone.'));
   const row = el('div', 'buttons');
-  const find = el('button', wanted ? 'main' : 'second', wanted ? `Find “${wanted}” on MuseScore` : 'Find on MuseScore');
-  find.onclick = () => openFetch(wanted);
+  if (FEATURES.musescore) {
+    const find = el('button', wanted ? 'main' : 'second', wanted ? `Find “${wanted}” on MuseScore` : 'Find on MuseScore');
+    find.onclick = () => openFetch(wanted);
+    row.append(find);
+  }
   const pick = el('button', 'second', 'Add music file');
   pick.onclick = () => { wantedSong = ''; $('file').click(); };
   const ear = el('button', 'second', 'Learn the chords by listening');
   ear.onclick = () => openHear(wanted);
-  row.append(find, ear, pick);
+  row.append(ear, pick);
   box.append(row);
   $('list').append(box);
 }
@@ -1182,7 +1186,7 @@ setView(settings.view);
 showLibrary();
 loadMine().then(() => { if ($('practice').hidden && mine.length) showList(); });
 // The app was closed while the player was getting a song from MuseScore
-if (settings.fetching) {
+if (settings.fetching && FEATURES.musescore) {
   const { wanted, t } = settings.fetching;
   if (Date.now() - t < 36e5) { openTab('music'); openFetch(wanted); showFetched(true); } else delete settings.fetching;
 }

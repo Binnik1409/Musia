@@ -8,7 +8,7 @@ export async function importFile(name, buffer) {
   let score;
   if (tag === 'MThd') score = parseMidi(bytes);
   else if (tag === '%PDF') throw new Error('This is a PDF, which only has pictures of the notes. Download the song as MusicXML or MIDI instead.');
-  else if (/\.msc[zx]$/i.test(name)) throw new Error('This is MuseScore’s own format. Download the song as MusicXML instead.');
+  else if (/\.msc[zx]$/i.test(name)) throw new Error('This is a MuseScore file. Export it as MusicXML first.');
   else if (/\.(mp3|m4a|wav)$/i.test(name)) throw new Error('This is a sound recording. Download the song as MusicXML or MIDI instead.');
   else if (tag.startsWith('PK')) score = parseMusicXml(await readMxl(bytes));
   else {
