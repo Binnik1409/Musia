@@ -50,6 +50,16 @@ On a computer with Chrome or Edge, plug the keyboard in with a USB cable and cho
 - **PDF:** Musia reads the notes from sheet music that was made on a computer. Bars it is unsure about are marked with “?”, and the original stays available under *PDF*. It doesn't understand everything: grace notes, ornaments, octave signs and first and second endings are left out or played as written. Scans and photos have no notes to read, so they can only be shown.
 - **MusicXML** gives the best result. MIDI files don't contain note spelling or fingering, and sometimes not which hand plays what.
 
+## The community library
+
+Members can share songs with each other. It needs a [Supabase](https://supabase.com) project, and stays hidden until `js/community-config.js` names one:
+
+1. In the project, open **Authentication → Sign In / Providers** and switch on **Allow anonymous sign-ins**. People join with an invitation code instead of an email address and password.
+2. Open **SQL Editor**, paste [`supabase/setup.sql`](supabase/setup.sql) and choose **Run**. The result is the owner's own invitation code.
+3. Put the project's URL and *publishable* key in `js/community-config.js`. Never use the secret key there.
+
+To share a song, a member has to say why it is free to share. Others see it marked as *Community* and can report it. Admins invite people and remove songs.
+
 ## For developers
 
 Plain HTML, CSS and JavaScript with no build step.

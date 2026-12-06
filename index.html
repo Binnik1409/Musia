@@ -83,7 +83,7 @@
     <div class="now"><h2 id="reader-title"></h2><p>PDF only</p></div>
   </header>
   <div id="reader-pages" class="pages"></div>
-  <footer class="controls"><button id="reader-remove" class="side">Delete from this device</button></footer>
+  <footer class="controls"><div class="sharing"></div><button id="reader-remove" class="side">Delete from this device</button></footer>
 </main>
 
 <dialog id="reading" aria-labelledby="reading-title">
@@ -104,6 +104,7 @@
   <label class="row"><span>Show finger numbers</span><input type="checkbox" id="fingers" class="switch"></label>
   <button id="restart" class="second">Start from the beginning</button>
   <section id="past"><h4>Earlier sessions</h4><ul id="log"></ul></section>
+  <div class="sharing"></div>
   <button id="forget" class="danger">Remove from Sessions</button>
   <button id="remove" class="danger">Delete this song from the phone</button>
 </dialog>
@@ -162,6 +163,48 @@
   <button id="hear-file" class="second">Use a recording on this phone</button>
 </dialog>
 <input type="file" id="sound-file" accept="audio/*,.mp3,.m4a,.wav" hidden>
+
+<dialog id="club" aria-labelledby="club-title">
+  <form method="dialog"><button class="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></form>
+  <h3 id="club-title">Community</h3>
+  <form id="club-join">
+    <p class="help">Members share songs with each other. To join, you need an invitation code from someone in the community.</p>
+    <label class="choice"><span>Invitation code</span><input id="club-code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="30" required></label>
+    <label class="choice"><span>Your name, as others will see it</span><input id="club-name" autocomplete="nickname" maxlength="40" required></label>
+    <button class="main">Join</button>
+  </form>
+  <div id="club-home">
+    <p id="club-hello" class="help"></p>
+    <div id="club-admin">
+      <button id="club-invite" class="second">Invite someone</button>
+      <p id="club-made" class="help"></p>
+      <h4>Reported songs</h4>
+      <div id="club-reports"></div>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="give" aria-labelledby="give-title">
+  <form method="dialog"><button class="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></form>
+  <h3 id="give-title"></h3>
+  <form id="give-form">
+    <p class="help">Everyone in the community can then see and play it. Only share music that is free to share. Why is this one?</p>
+    <label class="reason"><input type="radio" name="why" value="old" required><span>It is old: the composer and the arranger died more than 70 years ago, or it is a traditional song.</span></label>
+    <label class="reason"><input type="radio" name="why" value="own"><span>I wrote it myself, and it isn’t an arrangement of someone else’s song.</span></label>
+    <label class="reason"><input type="radio" name="why" value="open"><span>It has an open licence that allows sharing, such as Creative Commons.</span></label>
+    <p class="help">None of these? Then keep it to yourself. You can still practise it on this device.</p>
+    <button class="main">Share with the community</button>
+  </form>
+</dialog>
+
+<dialog id="complain" aria-labelledby="complain-title">
+  <form method="dialog"><button class="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></form>
+  <h3 id="complain-title">Report this song</h3>
+  <form id="complain-form">
+    <label class="choice"><span>What is wrong with it?</span><textarea id="complain-text" rows="3" maxlength="500" required placeholder="For example: wrong notes, or this song may not be shared"></textarea></label>
+    <button class="main">Send report</button>
+  </form>
+</dialog>
 
 <dialog id="fetch" aria-labelledby="fetch-title">
   <form method="dialog"><button class="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></form>

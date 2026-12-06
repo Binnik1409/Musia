@@ -15,6 +15,7 @@ import { teach } from './bench.js';
 import { SONGS, judge } from './songs-test.js';
 import { Recording, findChords } from '../js/chords.js';
 import { catalogue } from '../js/songs.js';
+import { clean } from '../js/community.js';
 
 const out = [];
 async function test(name, fn) {
@@ -225,6 +226,15 @@ await test('works out the chords of a song', async () => {
   await findChords(quiet.samples(), quiet.sr);
   const silent = await findChords(new Float32Array(12000 * 20), 12000);
   if (silent?.chords.some((c) => c < 24)) throw new Error('heard chords in silence');
+});
+
+await test('takes only proper notes from community songs', () => {
+  const s = library[0].load(), copy = JSON.parse(JSON.stringify(s)), bad = (f) => { const c = JSON.parse(JSON.stringify(s)); f(c); try { clean(c); } catch { return true; } return false; };
+  copy.notes[0].extra = '<img>';
+  const got = clean(copy);
+  eq([got.notes.length, got.measures.length, got.end, 'extra' in got.notes[0]], [s.notes.length, s.measures.length, s.end, false]);
+  eq([bad((c) => (c.notes[0].midi = 'x')), bad((c) => (c.notes = {})), bad((c) => (c.measures = [])), bad((c) => (c.measures[0].len = 1e12)), bad((c) => (c.notes[0].hand = 'RL'))], [true, true, true, true, true]);
+  for (const l of library) clean(l.load());
 });
 
 const failed = out.filter((x) => !x).length;

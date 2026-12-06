@@ -8,6 +8,7 @@ import { Mic, Synth } from './audio.js';
 import { LESSON, Teacher } from './lesson.js';
 import { CHORDS, Recording, chordScore, findChords } from './chords.js';
 import { FEATURES } from './features.js';
+import * as club from './community.js';
 import { catalogue, download, matches, plain } from './songs.js';
 import { SheetView } from './sheet.js';
 import { FallingView } from './falling.js';
@@ -57,7 +58,7 @@ const el = (tag, className = '', text = '') => Object.assign(document.createElem
 async function loadMine() {
   try {
     mine = (await importedScores()).sort((a, b) => b.added - a.added).map(({ id, score }) => ({
-      id, title: score.title, composer: score.composer, kind: id.startsWith('web-') ? 'saved' : 'mine', paper: score.paper, load: score.measures ? () => score : null,
+      id, title: score.title, composer: score.composer, kind: id.startsWith('web-') ? 'saved' : id.startsWith('com-') ? 'shared' : 'mine', by: score.by, paper: score.paper, load: score.measures ? () => score : null,
     }));
   } catch {
     mine = [];
@@ -140,7 +141,7 @@ function weekChart() {
 const SHOWN = 40;
 function listMusic() {
   const songs = [...mine, ...library.filter((p) => p.kind === 'piece')];
-  const groupOf = (p) => ({ mine: 'Added by you', saved: 'From your searches' })[p.kind] ?? LEVELS[p.level];
+  const groupOf = (p) => ({ mine: 'Added by you', saved: 'From your searches', shared: 'From the community' })[p.kind] ?? LEVELS[p.level];
   const groups = [...new Set(songs.map(groupOf))];
   showFilter(groups);
   const searching = query.trim().length > 1;
@@ -148,6 +149,7 @@ function listMusic() {
   if (!searching) {
     for (const g of groups) if (!filter.music || filter.music === g) section(g, songs.filter((p) => groupOf(p) === g));
     addOwn('Add another song');
+    if (club.COMMUNITY) $('list').append(clubBox());
     return;
   }
   const here = songs.filter((p) => matches(query, plain(`${p.title} ${p.composer}`)));
@@ -156,13 +158,16 @@ function listMusic() {
   $('list').append(online);
   const asked = query;
   const wait = setTimeout(() => (online.textContent = 'Searching…'), 300);
-  catalogue().then((all) => {
+  const others = communitySongs().then((all) => all.filter((p) => matches(asked, plain(`${p.title} ${p.composer}`)) && !mine.some((m) => m.id === p.id)));
+  Promise.all([catalogue(), others]).then(([all, shared]) => {
     const found = all.filter((p) => matches(asked, p.text) && !mine.some((m) => m.id === p.id));
     return () => {
+      section(shared.length ? 'From the community' : '', shared.slice(0, SHOWN));
+      if (shared.length) $('list').append(el('p', 'note', 'Uploaded by other members, so there can be mistakes in them.'));
       section(found.length ? 'Found online' : '', found.slice(0, SHOWN));
       if (found.length > SHOWN) $('list').append(el('p', 'note', `And ${found.length - SHOWN} more. Type another word, such as the composer, to narrow it down.`));
       if (found.length) $('list').append(el('p', 'note', 'Free scores from the MuseTrainer library and the PDMX collection (CC BY 4.0).'));
-      return found.length;
+      return found.length + shared.length;
     };
   }, () => () => { $('list').append(el('p', 'note', 'The online songs couldn’t be loaded. Check that the phone is online.')); return 0; }).then((show) => {
     clearTimeout(wait);
@@ -251,7 +256,7 @@ const ICONS = {
 /** Shows in which ways a song can be seen. */
 function viewsOf(it) {
   const t = el('span', 'views');
-  const only = it.paper && !it.load && it.kind !== 'online';
+  const only = it.paper && !it.load && it.kind !== 'online' && !(it.kind === 'community' && it.notes);
   for (const name of only ? ['PDF'] : it.paper ? ['Sheet', 'Bars', 'PDF'] : ['Sheet', 'Bars']) {
     const s = el('span');
     s.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
@@ -266,6 +271,7 @@ function songCard(it) {
   const name = el('span', 'name');
   name.append(el('b', '', it.title));
   if (it.composer) name.append(el('small', '', it.composer));
+  if (it.id.startsWith('com-')) name.append(el('span', 'banner', it.by ? `Community, shared by ${it.by}` : 'Community'));
   name.append(viewsOf(it));
   b.append(name);
   const { best } = progressFor(it.id);
@@ -274,7 +280,7 @@ function songCard(it) {
     box.append(el('b', '', `${best}%`));
     b.append(box);
   }
-  b.onclick = () => (it.load ? openPiece(it) : it.paper ? openReader(it) : openOnline(it, b));
+  b.onclick = () => (it.kind === 'community' ? openCommunity(it, b) : it.load ? openPiece(it) : it.paper ? openReader(it) : openOnline(it, b));
   return b;
 }
 
@@ -360,6 +366,154 @@ $('file').onchange = async (e) => {
   toast(`Added ${ids.length} songs`);
 };
 
+// ---------- Community ----------
+
+let shelf = null; // what has been shared, kept for a few minutes
+const communitySongs = () => {
+  if (!club.COMMUNITY || !club.member()) return Promise.resolve([]);
+  if (!shelf || Date.now() - shelf.t > 3e5) {
+    const t = Date.now();
+    shelf = { t, songs: club.shared().catch((e) => { shelf = null; toast(e.message, 4000); return []; }) };
+  }
+  return shelf.songs;
+};
+
+function clubBox() {
+  const box = el('div', 'add'), who = club.member();
+  box.append(el('h2', '', 'Community'), el('p', '', who ? `You are a member as ${who.name}. Songs that others share show up when you search. To share one of yours, open it and look in its options.`
+    : 'Share songs with people you know, and play theirs. It is by invitation only.'));
+  const b = el('button', 'second', who ? (who.admin ? 'Invitations and reports' : 'About your membership') : 'Join with an invitation');
+  b.onclick = openClub;
+  const row = el('div', 'buttons');
+  row.append(b);
+  box.append(row);
+  return box;
+}
+
+function openClub() {
+  const who = club.member();
+  $('club-join').hidden = !!who;
+  $('club-home').hidden = !who;
+  $('club-title').textContent = who ? 'Community' : 'Join the community';
+  if (who) {
+    $('club-hello').textContent = `You are a member as ${who.name}, on this device only. If you delete the app, you need a new invitation.`;
+    $('club-admin').hidden = !who.admin;
+    $('club-made').textContent = 'Each invitation works for one person and for 30 days.';
+    if (who.admin) showReports();
+  }
+  if (!$('club').open) $('club').showModal();
+}
+/** Run something that takes a moment, with its button switched off. Returns false if it went wrong. */
+async function busy(button, work) {
+  button.disabled = true;
+  try { await work(); return true; } catch (e) { toast(e.message, 6000); return false; } finally { button.disabled = false; }
+}
+$('club-join').onsubmit = (e) => {
+  e.preventDefault();
+  busy(e.submitter ?? $('club-join').querySelector('button'), async () => {
+    await club.join($('club-code').value, $('club-name').value.trim());
+    $('club-code').value = '';
+    shelf = null;
+    openClub();
+    if (tab === 'music') showList();
+    toast('Welcome to the community');
+  });
+};
+$('club-invite').onclick = () => busy($('club-invite'), async () => {
+  const code = await club.invite();
+  $('club-made').replaceChildren('Give this code to one person: ', el('b', 'code', code.match(/.{1,4}/g).join(' ')), ' They open Musia, go to Music, scroll to Community and choose “Join with an invitation”.');
+});
+async function showReports() {
+  const box = $('club-reports');
+  box.replaceChildren(el('p', 'help', 'Loading…'));
+  try {
+    const list = await club.reports();
+    box.replaceChildren(...(list.length ? list.map((x) => {
+      const row = el('div', 'reported');
+      row.append(el('b', '', x.title), el('p', 'help', `${x.by}: ${x.reason}`));
+      const fine = el('button', 'quiet', 'It’s fine'), away = el('button', 'danger', 'Remove song');
+      fine.onclick = () => busy(fine, async () => { await club.clearReport(x.id); row.remove(); });
+      away.onclick = () => { if (confirm(`Remove “${x.title}” from the community for everyone?`)) busy(away, async () => { await club.remove(x.song); shelf = null; showReports(); }); };
+      const buttons = el('div', 'buttons');
+      buttons.append(fine, away);
+      row.append(buttons);
+      return row;
+    }) : [el('p', 'help', 'Nothing has been reported.')]));
+  } catch (e) { box.replaceChildren(el('p', 'help', e.message)); }
+}
+
+async function openCommunity(song, card) {
+  if (fetching) return;
+  fetching = true;
+  card.setAttribute('aria-busy', 'true');
+  try {
+    const { score: sc, data } = await club.fetchSong(song.id);
+    await saveScore({ ...sc, by: song.by }, song.id);
+    if (data) await savePaper(song.id, data);
+    await loadMine();
+    const it = itemFor(song.id);
+    if ($('practice').hidden && $('reader').hidden && !document.querySelector('dialog[open]')) {
+      if (it.load) await openPiece(it); else openReader(it);
+      toast(`Shared by ${song.by || 'a member'}. There can be mistakes in it. You can report problems in the options.`, 5000);
+    }
+  } catch (e) {
+    toast(e.message, 5000);
+  }
+  fetching = false;
+  card.removeAttribute('aria-busy');
+}
+
+/** The buttons for sharing, reporting and taking back, in a song's options. */
+async function showSharing(box, it, leaveIt) {
+  box.replaceChildren();
+  if (!club.COMMUNITY) return;
+  if (it.kind === 'mine') {
+    const b = el('button', 'second', 'Share with the community');
+    b.onclick = () => (club.member() ? openGive(it) : openClub());
+    box.append(b);
+  } else if (it.kind === 'shared' && club.member()) {
+    const b = el('button', 'quiet', 'Report a problem');
+    b.onclick = () => {
+      $('complain-text').value = '';
+      $('complain-form').onsubmit = (e) => {
+        e.preventDefault();
+        busy(e.submitter ?? $('complain-form').querySelector('button'), async () => {
+          await club.report(it.id, $('complain-text').value.trim());
+          $('complain').close();
+          toast('Thank you. The report has been sent.');
+        });
+      };
+      $('complain').showModal();
+    };
+    box.append(b);
+    const entry = (await communitySongs()).find((x) => x.id === it.id);
+    if (entry && (entry.mine || club.member()?.admin) && box.isConnected) {
+      const away = el('button', 'danger', 'Remove from the community');
+      away.onclick = () => {
+        if (!confirm(`Remove “${it.title}” from the community for everyone?`)) return;
+        busy(away, async () => { await club.remove(it.id); shelf = null; await deleteScore(it.id); await loadMine(); leaveIt(); toast('Removed'); });
+      };
+      box.append(away);
+    }
+  }
+}
+function openGive(it) {
+  $('give-title').textContent = `Share “${it.title}”`;
+  $('give-form').reset();
+  $('give-form').onsubmit = (e) => {
+    e.preventDefault();
+    const why = new FormData($('give-form')).get('why');
+    busy(e.submitter ?? $('give-form').querySelector('button'), async () => {
+      const { paper, by, ...sc } = it.load ? it.load() : { title: it.title, composer: it.composer };
+      await club.share(sc, paper || it.paper ? await paperOf(it.id) : null, why);
+      shelf = null;
+      $('give').close();
+      toast(`“${it.title}” is now in the community`);
+    });
+  };
+  $('give').showModal();
+}
+
 // ---------- PDF files ----------
 
 /** Read the notes from a PDF and keep both. A scan has no notes to read, and is kept as it is. */
@@ -431,6 +585,7 @@ function openReader(it) {
   updateProgress(it.id, { last: Date.now() });
   showPages($('reader-pages'), it.id);
   const close = () => { $('reader').hidden = true; dropPages(); showLibrary(); };
+  showSharing($('reader').querySelector('.sharing'), it, close);
   $('reader-back').onclick = close;
   $('reader-remove').onclick = async () => {
     if (!confirm(`Delete “${it.title}” from this device? This can’t be undone.`)) return;
@@ -977,7 +1132,8 @@ $('options-open').onclick = () => {
     return li;
   }));
   $('forget').hidden = !p.last;
-  $('remove').hidden = !['mine', 'saved'].includes(item.kind);
+  $('remove').hidden = !['mine', 'saved', 'shared'].includes(item.kind);
+  showSharing($('options').querySelector('.sharing'), item, () => { $('options').close(); showLibrary(); });
   $('options').showModal();
   $('options').scrollTop = 0;
 };
