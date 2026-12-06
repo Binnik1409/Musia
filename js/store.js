@@ -5,7 +5,7 @@ const read = (key, def) => {
 };
 const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage full or blocked */ } };
 
-export const settings = read('fermata.settings', { view: 'split', names: false, fingers: true, sensitivity: 0.5, a4: 440, sounds: [], sound: '' });
+export const settings = read('fermata.settings', { view: 'split', names: false, fingers: true, sensitivity: 0.5, a4: 440, sounds: [], sound: '', size: 'medium' });
 /** The keyboard sound in use: one the app was taught, or the standard settings. */
 export const currentSound = () => settings.sounds.find((s) => s.id === settings.sound) ?? settings;
 export const saveSettings = () => write('fermata.settings', settings);

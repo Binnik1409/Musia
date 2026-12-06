@@ -12,6 +12,7 @@ import * as club from './community.js';
 import { catalogue, download, matches, plain } from './songs.js';
 import { SheetView } from './sheet.js';
 import { FallingView } from './falling.js';
+import { setFingers } from './fingers.js';
 import { Scroller } from './scroll.js';
 import {
   addPractice, currentSound, deleteScore, forget, importedScores, paperOf, practiceSummary, practised, progressFor, savePaper, saveScore, saveSettings, saveVisit, settings, updateProgress,
@@ -505,6 +506,9 @@ function openGive(it) {
     const why = new FormData($('give-form')).get('why');
     busy(e.submitter ?? $('give-form').querySelector('button'), async () => {
       const { paper, by, ...sc } = it.load ? it.load() : { title: it.title, composer: it.composer };
+      // The fingers someone chose themselves are worth sharing too
+      const mine = progressFor(it.id).fingers ?? {};
+      if (sc.notes) sc.notes = sc.notes.map((n) => (mine[noteKey(n)] ? { ...n, finger: mine[noteKey(n)] } : n));
       await club.share(sc, paper || it.paper ? await paperOf(it.id) : null, why);
       shelf = null;
       $('give').close();
@@ -835,6 +839,7 @@ const scrollers = [
     allow: (x, y) => !!session && !bars.onKeys(y),
     vertical: () => true,
     onMove: (px) => lookAt(lookFrom + px / bars.scale),
+    onTap: (x, y) => openFinger(bars.noteAt(x, y, look ?? session.pos)),
     onHold: (x, y) => carryOnFrom(bars.tickAt(y, look ?? session.pos)),
   }),
   gestures($('sheet'), {
@@ -844,14 +849,54 @@ const scrollers = [
       if (sheet.mode === 'line') lookAt(sheet.shifted(lookFrom, -px));
       else { sheet.scrollTo(panFrom - px); redraw(); }
     },
+    onTap: (x, y) => openFinger(sheet.noteAt(x, y)),
     onHold: (x, y) => carryOnFrom(sheet.tickAt(x, y)),
   }),
 ];
 
+/** Choose another finger for a note. Not while playing, when a stray touch would only disturb. */
+function openFinger(n) {
+  if (!n || mode !== 'idle' || !settings.fingers || settings.names || !chosen.has(n)) return;
+  const own = progressFor(item.id).fingers ?? {}, key = noteKey(n);
+  $('finger-title').textContent = `${midiName(n.midi, keyNow())}, ${HANDS[n.hand].toLowerCase()}`;
+  const choose = (f) => {
+    const next = { ...own };
+    if (f) next[key] = f; else delete next[key];
+    updateProgress(item.id, { fingers: next });
+    $('finger').close();
+    fingerNotes();
+    if (f && n.finger !== f) toast('That finger can’t reach together with the others, so Musia kept another one');
+  };
+  const names = ['thumb', 'index', 'middle', 'ring', 'little'];
+  // In the order in which the fingers lie on the keys
+  $('finger-choice').replaceChildren(...(n.hand === 'L' ? [5, 4, 3, 2, 1] : [1, 2, 3, 4, 5]).map((f) => {
+    const b = el('button', '', '');
+    b.append(el('b', '', f), el('small', '', names[f - 1]));
+    b.setAttribute('aria-pressed', f === n.finger);
+    b.onclick = () => choose(f);
+    return b;
+  }));
+  $('finger-auto').hidden = !own[key];
+  $('finger-auto').onclick = () => choose(0);
+  $('finger').showModal();
+}
+
+/** A copy whose notes we may put fingers on, without changing the stored song. given is the finger that was printed. */
+const withOwnNotes = (sc) => ({ ...sc, notes: sc.notes.map((n) => ({ ...n, given: n.finger })) });
+const noteKey = (n) => `${n.hand}${n.start}:${n.midi}`;
+/** Work out the fingers for the notes being practised. The player's own choices come first, then printed ones. */
+function fingerNotes() {
+  const mine = progressFor(item.id).fingers ?? {};
+  for (const n of score.notes) { n.want = mine[noteKey(n)] ?? n.given; n.finger = undefined; }
+  setFingers([...chosen], { size: settings.size, bpm: score.tempo * opts.speed });
+  sheet.layout = null;
+  redraw();
+}
+
 async function openPiece(it, { sc = it.load(), fromStart = false } = {}) {
   await document.fonts.load('20px Bravura').catch(() => {});
   item = it;
-  score = sc;
+  score = withOwnNotes(sc);
   opts = { ...startingOptions(it, sc), speed: progressFor(it.id).speed ?? 1, from: 0, to: sc.measures.length - 1, loop: false };
   visit = { t: Date.now(), s: 0, acc: null, done: false };
   mode = 'idle';
@@ -884,6 +929,7 @@ function newSession() {
   const notes = chosenNotes(score, opts.hands, opts.part);
   chosen = new Set(notes);
   bars.setScore(score, notes);
+  fingerNotes();
   s.addEventListener('step', expectNext);
   s.addEventListener('hit', (e) => { lastHit = clock; if (looking()) stopLook(); bars.flash(e.detail.midi, 'right', clock); redraw(); });
   s.addEventListener('wrong', (e) => { bars.flash(e.detail.midi, 'wrong', clock); say(`That was ${midiName(e.detail.midi, keyNow())}. Try again.`); redraw(); });
@@ -995,7 +1041,7 @@ function finish() {
 }
 $('again').onclick = () => {
   $('finish').close();
-  if (item.random) { score = item.load(); sheet.setScore(score); }
+  if (item.random) { score = withOwnNotes(item.load()); sheet.setScore(score); }
   newSession();
   startPractice();
 };
@@ -1139,6 +1185,8 @@ $('options-open').onclick = () => {
   $('loop').checked = opts.loop;
   $('names').checked = settings.names;
   $('fingers').checked = settings.fingers;
+  $('hand-size').value = settings.size;
+  showFingerOptions();
   $('piano-row').hidden = !settings.sounds.length;
   $('piano').replaceChildren(...pianos().map((p) => new Option(p.name, p.id)));
   $('piano').value = settings.sound;
@@ -1199,8 +1247,16 @@ const labels = () => {
   saveSettings();
   applyLabels();
 };
+function showFingerOptions() {
+  for (const id of ['size-row', 'finger-help']) $(id).hidden = !settings.fingers;
+  $('finger-help').textContent = settings.names ? 'Note names are shown instead. Switch them off to see the fingers.' : '1 is the thumb and 5 the little finger. To change a number, pause and tap the note.';
+  $('finger-reset').hidden = !settings.fingers || !item || !Object.keys(progressFor(item.id).fingers ?? {}).length;
+}
+$('hand-size').onchange = (e) => { settings.size = e.target.value; saveSettings(); fingerNotes(); };
+$('finger-reset').onclick = () => { updateProgress(item.id, { fingers: {} }); fingerNotes(); showFingerOptions(); };
 function applyLabels() {
   for (const v of [sheet, bars]) v.options = { names: settings.names, fingers: settings.fingers };
+  showFingerOptions();
   sheet.layout = null;
   redraw();
 }

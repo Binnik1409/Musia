@@ -282,6 +282,13 @@ a.main { display: flex; align-items: center; }
 #reader .sharing { margin: 0; }
 #reader .sharing button { min-height: 50px; border-radius: 10px; background: var(--lacquer-2); color: var(--on-lacquer); border: 0; }
 textarea { font: inherit; color: inherit; width: 100%; padding: 10px 12px; border: 2px solid var(--ink); border-radius: 10px; background: var(--paper); resize: vertical; }
+#finger { max-width: 420px; }
+#finger h3 { padding-right: 48px; }
+#finger-choice { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 14px 0 4px; }
+#finger-choice button { display: grid; justify-items: center; gap: 2px; padding: 10px 0; border-radius: 10px; border: 2px solid var(--line); min-width: 0; }
+#finger-choice b { font-size: 26px; line-height: 1.1; }
+#finger-choice small { font-size: 13px; color: var(--soft); }
+#finger-choice [aria-pressed=true] { border-color: var(--action); background: var(--sunk); }
 #club-code, #club-name, #sound-name, #song-name { min-height: 48px; padding: 0 12px; border: 2px solid var(--ink); border-radius: 10px; background: var(--paper); font-size: 17px; width: 100%; }
 
 #toast { position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 106px); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 36px); padding: 11px 16px; border-radius: 12px; background: var(--ink); color: var(--ground); font-size: 15px; z-index: 5; }

@@ -86,6 +86,14 @@
   <footer class="controls"><div class="sharing"></div><button id="reader-remove" class="side">Delete from this device</button></footer>
 </main>
 
+<dialog id="finger" aria-labelledby="finger-title">
+  <form method="dialog"><button class="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></form>
+  <h3 id="finger-title"></h3>
+  <p class="help">Which finger plays this note? Musia adjusts the notes around it.</p>
+  <div id="finger-choice"></div>
+  <button id="finger-auto" class="quiet">Let Musia choose</button>
+</dialog>
+
 <dialog id="reading" aria-labelledby="reading-title">
   <h3 id="reading-title">Reading the notes</h3>
   <p id="reading-text" class="help" aria-live="polite"></p>
@@ -102,6 +110,9 @@
   <label class="row" id="piano-row"><span>Piano</span><select id="piano"></select></label>
   <label class="row"><span>Show note names</span><input type="checkbox" id="names" class="switch"></label>
   <label class="row"><span>Show finger numbers</span><input type="checkbox" id="fingers" class="switch"></label>
+  <label class="row" id="size-row"><span>Size of your hands</span><select id="hand-size"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select></label>
+  <p class="help" id="finger-help">1 is the thumb and 5 the little finger. To change a number, pause and tap the note.</p>
+  <button id="finger-reset" class="quiet">Undo my finger changes</button>
   <button id="restart" class="second">Start from the beginning</button>
   <section id="past"><h4>Earlier sessions</h4><ul id="log"></ul></section>
   <div class="sharing"></div>

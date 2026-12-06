@@ -7,6 +7,7 @@ export class Scroller {
    * allow(x, y): should a touch here scroll?
    * vertical(): which way does it scroll just now?
    * onStart(), onMove(px since onStart), onEnd(): a drag, including the glide after it
+   * onTap(x, y) for a short touch
    * onPress(x, y) when a finger rests, onRelease() when it no longer does, onHold(x, y) once it has rested long enough
    */
   constructor(canvas, on) {
@@ -44,7 +45,7 @@ export class Scroller {
       this.touch = null;
       clearTimeout(this.timer);
       on.onRelease();
-      if (!t.moved) return on.onEnd();
+      if (!t.moved) { if (e.type === 'pointerup') on.onTap?.(...at(e)); return on.onEnd(); }
       const [a, b] = [t.trail[0], t.trail.at(-1)];
       const fresh = b && e.timeStamp - b[0] < 60 && b[0] > a[0];
       this.#fling(b?.[1] ?? 0, fresh ? (b[1] - a[1]) / (b[0] - a[0]) : 0);

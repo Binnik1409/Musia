@@ -16,6 +16,7 @@ import { SONGS, judge } from './songs-test.js';
 import { Recording, findChords } from '../js/chords.js';
 import { catalogue } from '../js/songs.js';
 import { clean } from '../js/community.js';
+import { setFingers } from '../js/fingers.js';
 
 const out = [];
 async function test(name, fn) {
@@ -235,6 +236,26 @@ await test('takes only proper notes from community songs', () => {
   eq([got.notes.length, got.measures.length, got.end, 'extra' in got.notes[0]], [s.notes.length, s.measures.length, s.end, false]);
   eq([bad((c) => (c.notes[0].midi = 'x')), bad((c) => (c.notes = {})), bad((c) => (c.measures = [])), bad((c) => (c.measures[0].len = 1e12)), bad((c) => (c.notes[0].hand = 'RL'))], [true, true, true, true, true]);
   for (const l of library) clean(l.load());
+});
+
+await test('suggests fingers that a hand can manage', () => {
+  const fingers = (def, opts, want = {}) => { const s = buildScore({ title: 'F', time: [4, 4], key: 0, tempo: 90, ...def }); s.notes.forEach((n, i) => (n.want = want[i])); setFingers(s.notes, opts); return s.notes.map((n) => n.finger).join(''); };
+  eq(fingers({ R: 'C4q D E F | G F E D | C4w' }), '123454321');
+  eq(fingers({ L: 'C3q D E F | G F E D | C3w' }), '543212345');
+  eq(fingers({ R: 'C4+E+Gw' }), '135');
+  eq(fingers({ L: 'C3+E+Gw' }), '531');
+  eq(fingers({ R: 'C4e D E F G A B C5' }), '12312345');
+  eq(fingers({ R: 'C4q D E F | G4w' }, {}, { 0: 2 })[0], '2', 'asked for');
+  for (const l of library) for (const size of ['small', 'large']) {
+    const s = l.load(), again = new Map();
+    setFingers(s.notes, { size });
+    for (const n of s.notes) {
+      if (!(n.finger >= 1 && n.finger <= 5)) throw new Error(`${l.title}: a note without a finger`);
+      const k = `${n.hand}${n.start}:${n.finger}`;
+      if (again.has(k) && again.get(k) !== n.midi) throw new Error(`${l.title}: one finger on two keys`);
+      again.set(k, n.midi);
+    }
+  }
 });
 
 const failed = out.filter((x) => !x).length;

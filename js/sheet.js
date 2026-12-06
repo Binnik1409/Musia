@@ -263,11 +263,11 @@ export class SheetView {
   #place() {
     const { staves, bars } = this.music;
     let y = 0;
-    const extra = this.options.names ? 1.3 * this.#maxChord() : this.options.fingers && this.#hasFingers() ? 1.4 : 0;
     const roof = this.music.score.chords ? 2.4 : 0; // room for the names of the chords
     y += roof;
     const offsets = staves.map((s) => {
-      const isLower = s.hand === 'L';
+      const isLower = s.hand === 'L', most = this.#maxChord(s);
+      const extra = this.options.names ? 1.3 * most : this.options.fingers && this.#hasFingers() ? 0.3 + 1.25 * most : 0;
       y += -s.top + (isLower ? 0.6 : extra);
       const at = y;
       y += s.bottom + (isLower ? extra : 0.6);
@@ -312,8 +312,9 @@ export class SheetView {
     this.layout = { offsets, height, systems, sp, where, margin: this.mode === 'line' ? 1 : 1.6 };
   }
 
-  #maxChord() {
-    return (this.chord ||= Math.max(1, ...this.music.bars.flatMap((b) => b.events.map((e) => e.heads?.length ?? 0))));
+  /** The most notes at once on a staff, which need as many lines for their names or fingers. */
+  #maxChord(staff) {
+    return (staff.most ??= this.music.bars.reduce((m, b) => b.events.reduce((k, e) => Math.max(k, e.staff === staff ? e.heads?.length ?? 0 : 0), m), 1));
   }
   #hasFingers() { return this.music.score.notes.some((n) => n.finger); }
 
@@ -336,6 +337,7 @@ export class SheetView {
     const { offsets, height, systems, sp, where, margin } = this.layout;
     const { score, bars } = this.music;
     this.theme = theme;
+    this.drawn = (this.drawn ?? 0) + 1;
     const pos = Math.min(Math.max(state.pos, 0), score.end);
     const cur = where.get(measureAt(score, Math.min(pos, score.end - 1)));
     const cx = this.#colX(cur.p, cur.sys, pos) + HEAD_W / 2;
@@ -469,8 +471,11 @@ export class SheetView {
     if (isLast) { ctx.fillStyle = theme.ink; ctx.fillRect(right - 0.5, top, 0.5, bot - top); }
     if (b.index % 2 === 0 || this.mode === 'page' || b.doubt) {
       ctx.fillStyle = b.doubt ? theme.wrong : theme.faint;
-      ctx.font = '1.25px system-ui, sans-serif';
-      if (b.index || b.doubt) ctx.fillText(b.index + 1 + (b.doubt ? ' ?' : ''), ox + p.x + 0.1, top - 0.7);
+      ctx.font = `${b.doubt ? '' : 'italic '}1.2px Georgia, serif`;
+      // It ends at the bar line, clear of the first note's finger
+      ctx.textAlign = 'right';
+      if (b.index || b.doubt) ctx.fillText(b.index + 1 + (b.doubt ? ' ?' : ''), ox + p.x + 0.7, top - 0.7);
+      ctx.textAlign = 'left';
     }
     ctx.fillStyle = theme.ink;
     let hx = ox + p.x + 0.7;
@@ -490,6 +495,7 @@ export class SheetView {
     for (const e of b.events) {
       const y = y0 + offsets[staves.indexOf(e.staff)];
       if (e.rest) { this.#rest(e, p, sys, ox, y); continue; }
+      e.seen = this.drawn;
       e.x = ox + this.#colX(p, sys, e.start) + (e.shift ?? 0);
       e.sy = y;
     }
@@ -563,8 +569,9 @@ export class SheetView {
     const x = e.x + HEAD_W / 2;
     const edge = upper ? Math.min(-0.6, e.heads.at(-1).y - 0.9, (e.tip ?? 0) - 0.2) : Math.max(4.6, e.heads[0].y + 0.9, (e.tip ?? 0) + 0.2);
     const text = options.names ? heads.map((h) => noteName(h.note)) : options.fingers ? heads.map((h) => h.note.finger).filter(Boolean).map(String) : [];
-    ctx.fillStyle = options.names ? theme.soft : theme.faint;
-    ctx.font = `600 ${options.names ? 1.3 : 1.2}px system-ui, sans-serif`;
+    // In the colour of the hand, so that they aren't taken for bar numbers
+    ctx.fillStyle = options.names ? theme.soft : theme.handInk[e.staff.hand];
+    ctx.font = `${options.names ? 600 : 700} 1.3px system-ui, sans-serif`;
     text.forEach((s, i) => {
       const y = upper ? edge - 0.3 - i * 1.25 : edge + 1 + (text.length - 1 - i) * 1.25;
       ctx.fillText(s, x, e.sy + y);
@@ -681,6 +688,21 @@ export class SheetView {
     const { sp, systems, height } = this.layout;
     const cam = this.cam * sp, max = (systems.at(-1).y + height + 2) * sp - this.h;
     this.pan = Math.max(-cam, Math.min(Math.max(0, max) - cam, pan));
+  }
+
+  /** The note at a place on the screen, or null. */
+  noteAt(px, py) {
+    if (!this.layout) return null;
+    const { sp, systems } = this.layout, x = px / sp, y = py / sp;
+    let best = null, near = 1.7;
+    for (const s of systems) for (const p of s.bars) for (const e of p.b.events) {
+      if (!e.heads || e.seen !== this.drawn) continue; // only what is on the screen now
+      for (const h of e.heads) {
+        const d = Math.hypot(e.x + HEAD_W / 2 + h.dx - x, e.sy + h.y - y);
+        if (d < near) { near = d; best = h.note; }
+      }
+    }
+    return best;
   }
 
   /** The point in the music at a place on the screen, or null. */

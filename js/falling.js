@@ -47,6 +47,18 @@ export class FallingView {
   /** Pixels per tick, and the point in the music at a height on the screen when the keys are at pos. */
   get scale() { return Math.max(0.9, Math.min(1.9, this.top / (TPQ * 5))); }
   tickAt(y, pos) { return pos + (this.top - y) / this.scale; }
+  /** The note whose bar is at a place on the screen. */
+  noteAt(x, y, pos) {
+    const t = this.tickAt(y, pos), slack = 8 / this.scale;
+    let best = null, near = 10;
+    for (const n of this.notes ?? []) {
+      const k = this.keys?.get(n.midi);
+      if (!k || n.start > t + slack || n.start + n.dur < t - slack) continue;
+      const d = Math.max(0, k.x - x, x - k.x - k.w);
+      if (d < near) { near = d; best = n; }
+    }
+    return best;
+  }
   onKeys(y) { return !this.keys || y >= this.top; }
 
   flash(midi, kind, now) { this.flashes.set(midi, { kind, until: now + FLASH * (kind === 'wrong' ? 1.6 : 1) }); }

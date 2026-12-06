@@ -27,6 +27,8 @@ It needs iOS 16.4 or newer and works offline after the first visit. When the fil
 
 Above the music you choose the hands (left, right or both), the notes (all, only chords, or single notes) and what to see (sheet music, falling bars or both).
 
+Every note gets a suggested finger number, from 1 for the thumb to 5 for the little finger. Choose the size of your hands in the options. To use another finger, pause, tap the note and pick one; the notes around it adjust.
+
 Drag the music to look around. It goes back to your place after a moment, unless you press and hold a note: then you carry on from there.
 
 ## Getting good listening results
