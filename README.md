@@ -19,6 +19,14 @@ It is a web app: no App Store, no developer account, no fee. All practice data a
 
 It needs iOS 16.4 or newer and works offline after the first visit. When the files on GitHub change, the app picks up the new version next time it is opened online.
 
+## Finding your way around
+
+- **My sessions** lists what you have practised, latest first. **Continue** picks up at the bar where you stopped, with the same choices.
+- **Music** has the songs, with a search box.
+- **Practices** has chords, scales, arpeggios, finger technique and note reading.
+
+For every song you choose the hands (left, right or both), the notes (all, only chords, or single notes) and what to see (sheet music, falling bars or both).
+
 ## Getting good listening results
 
 - Use a plain piano sound, without reverb, layers or rhythm backing. Electric piano sounds are recognised less well.
@@ -28,7 +36,7 @@ It needs iOS 16.4 or newer and works offline after the first visit. When the fil
 
 ## Add your own music
 
-**My music → Add music file** takes `.mid`, `.musicxml`, `.xml` and `.mxl`. MusicXML gives the best sheet music, because MIDI files don't contain note spelling or fingering, and sometimes not which hand plays what.
+**Music → Add music file** takes `.mid`, `.musicxml`, `.xml` and `.mxl`. MusicXML gives the best sheet music, because MIDI files don't contain note spelling or fingering, and sometimes not which hand plays what.
 
 ## For developers
 

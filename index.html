@@ -5,12 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Musia – piano practice</title>
 <meta name="description" content="Piano practice that waits until you play the right note.">
-<meta name="theme-color" content="#f3f5f4" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#15181c" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#121417">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Musia">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/icon-192.png">
@@ -20,37 +19,43 @@
 </head>
 <body>
 
-<main id="library" class="screen">
-  <header class="lib-head">
-    <h1>Musia</h1>
-    <p id="summary"></p>
-    <button id="mic-open" class="quiet">Mic check</button>
+<div id="library" class="screen">
+  <header class="lid">
+    <div class="wide">
+      <span class="brand">Musia</span>
+      <button id="mic-open"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>Mic check</button>
+    </div>
   </header>
-  <aside id="install" hidden>
-    <p><strong>Put Musia on your home screen.</strong> In Safari, tap the Share button, then “Add to Home Screen”. It then opens full screen and works offline.</p>
-    <button id="install-hide" class="quiet">Hide</button>
-  </aside>
-  <nav class="tabs" role="tablist">
-    <button role="tab" data-tab="piece">Pieces</button>
-    <button role="tab" data-tab="exercise">Exercises</button>
-    <button role="tab" data-tab="mine">My music</button>
+  <main class="wide">
+    <h1 id="heading"></h1>
+    <aside id="install" hidden>
+      <p><strong>Put Musia on your home screen.</strong> In Safari, tap the Share button, then “Add to Home Screen”. It then opens full screen and works offline.</p>
+      <button id="install-hide" class="quiet">Hide</button>
+    </aside>
+    <div id="finder">
+      <label class="search"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>
+        <input type="search" id="search" placeholder="Search by song or composer" aria-label="Search songs" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"></label>
+    </div>
+    <div id="filter" role="group" aria-label="Show"></div>
+    <div id="list"></div>
+  </main>
+  <nav class="tabs" aria-label="Main">
+    <button data-tab="sessions"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.9M4 4v4.5h4.5M12 7.5V12l3 2"/></svg>My sessions</button>
+    <button data-tab="music"><svg viewBox="0 0 24 24"><path d="M9 18V5.5l10-2V16"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg>Music</button>
+    <button data-tab="practices"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="1.5"/><path d="M9.2 12v7M14.8 12v7M9.2 5v7M14.8 5v7"/><path d="M7.7 5h3v7h-3zM13.3 5h3v7h-3z" fill="currentColor"/></svg>Practices</button>
   </nav>
-  <div id="list"></div>
-</main>
+</div>
 
 <main id="practice" class="screen" hidden>
   <header class="bar-top">
-    <button id="back" class="icon" aria-label="Back to library"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <button id="back" class="icon" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
     <div class="now"><h2 id="title"></h2><p id="where"></p></div>
-    <button id="options-open" class="icon" aria-label="Options"><svg viewBox="0 0 24 24"><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.6"/><circle cx="8" cy="16" r="2.6"/></svg></button>
   </header>
   <div class="switches">
-    <div class="seg" id="view" role="group" aria-label="View">
-      <button data-v="sheet">Sheet</button><button data-v="split">Split</button><button data-v="bars">Bars</button>
+    <div class="seg" data-opt="view" role="group" aria-label="View">
+      <button data-v="sheet">Sheet</button><button data-v="split">Both</button><button data-v="bars">Bars</button>
     </div>
-    <div class="seg" id="hands" role="group" aria-label="Hands">
-      <button data-v="L"><i class="dot l"></i>Left</button><button data-v="RL">Both</button><button data-v="R"><i class="dot r"></i>Right</button>
-    </div>
+    <button id="options-open"><span id="playing"></span><svg viewBox="0 0 24 24"><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.6"/><circle cx="8" cy="16" r="2.6"/></svg></button>
   </div>
   <div id="stage">
     <canvas id="sheet" aria-label="Sheet music. Tap a bar to jump to it."></canvas>
@@ -64,15 +69,47 @@
   </footer>
 </main>
 
+<dialog id="setup" aria-labelledby="setup-title">
+  <form method="dialog"><button class="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></form>
+  <h3 id="setup-title"></h3>
+  <p id="setup-by" class="by"></p>
+  <div class="choice"><span>Hands</span>
+    <div class="seg" data-opt="hands" role="group" aria-label="Hands">
+      <button data-v="L"><i class="dot l"></i>Left</button><button data-v="RL">Both</button><button data-v="R"><i class="dot r"></i>Right</button>
+    </div></div>
+  <div class="choice"><span>Notes</span>
+    <div class="seg" data-opt="part" role="group" aria-label="Notes">
+      <button data-v="all">All</button><button data-v="chords">Chords</button><button data-v="single">Single notes</button>
+    </div></div>
+  <p class="help part-help"></p>
+  <div class="choice"><span>Show</span>
+    <div class="seg" data-opt="view" role="group" aria-label="Show">
+      <button data-v="sheet">Sheet music</button><button data-v="split">Both</button><button data-v="bars">Bars</button>
+    </div></div>
+  <button id="setup-go" class="main"></button>
+  <button id="setup-restart" class="quiet">Start from the beginning</button>
+  <section id="setup-past"><h4>Earlier sessions</h4><ul id="setup-log"></ul></section>
+  <button id="forget" class="danger">Remove from My sessions</button>
+  <button id="remove" class="danger">Delete this song from the phone</button>
+</dialog>
+
 <dialog id="options">
-  <h3>Options</h3>
+  <h3>What to play</h3>
+  <div class="choice"><span>Hands</span>
+    <div class="seg" data-opt="hands" role="group" aria-label="Hands">
+      <button data-v="L"><i class="dot l"></i>Left</button><button data-v="RL">Both</button><button data-v="R"><i class="dot r"></i>Right</button>
+    </div></div>
+  <div class="choice"><span>Notes</span>
+    <div class="seg" data-opt="part" role="group" aria-label="Notes">
+      <button data-v="all">All</button><button data-v="chords">Chords</button><button data-v="single">Single notes</button>
+    </div></div>
+  <p class="help part-help"></p>
   <label class="row"><span>Speed <output id="speed-out"></output></span><input type="range" id="speed" min="30" max="130" step="5"></label>
   <div class="row"><span>Section</span>
     <span class="section">bar <select id="from" aria-label="From bar"></select> to <select id="to" aria-label="To bar"></select></span></div>
   <label class="row"><span>Repeat the section</span><input type="checkbox" id="loop" class="switch"></label>
   <label class="row"><span>Show note names</span><input type="checkbox" id="names" class="switch"></label>
   <label class="row"><span>Show finger numbers</span><input type="checkbox" id="fingers" class="switch"></label>
-  <button id="remove" class="danger" hidden>Delete from My music</button>
   <form method="dialog"><button class="main">Done</button></form>
 </dialog>
 
@@ -81,7 +118,7 @@
   <p id="finish-note"></p>
   <button id="drill" class="main"></button>
   <button id="again" class="main">Play again</button>
-  <button id="leave" class="quiet">Back to library</button>
+  <button id="leave" class="quiet">Back to My sessions</button>
 </dialog>
 
 <dialog id="mic">

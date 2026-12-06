@@ -7,10 +7,10 @@ const CHORD_WINDOW = 2; // seconds within which all notes of a chord must be hea
 const LEAD_IN = TPQ * 2;
 
 export class Session extends EventTarget {
-  constructor(score, { hands = 'RL', from = 0, to = score.measures.length - 1, loop = false, speed = 1 } = {}) {
+  constructor(score, { hands = 'RL', part = 'all', from = 0, to = score.measures.length - 1, loop = false, speed = 1 } = {}) {
     super();
-    Object.assign(this, { score, hands, from, to, loop, speed });
-    this.steps = stepsFor(score, hands, from, to);
+    Object.assign(this, { score, hands, part, from, to, loop, speed });
+    this.steps = stepsFor(score, hands, from, to, part);
     this.now = 0;
     this.playing = false;
     this.restart();
@@ -19,6 +19,8 @@ export class Session extends EventTarget {
   get step() { return this.steps[this.index]; }
   get done() { return this.index >= this.steps.length; }
   get bar() { return measureAt(this.score, this.step ? this.step.tick : this.steps.at(-1)?.tick ?? 0); }
+  /** Every note was played in this run, with no starting in the middle. */
+  get complete() { return this.done && this.passed === this.steps.length; }
   get remaining() { return this.done ? [] : this.step.midis.filter((m) => !this.heard.has(m)); }
 
   restart() {

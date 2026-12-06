@@ -14,8 +14,16 @@ export function updateProgress(id, patch) {
   progress[id] = { ...progress[id], ...patch };
   write('fermata.progress', progress);
 }
-export function lastPractised() {
-  return Object.entries(progress).filter((e) => e[1].last).sort((a, b) => b[1].last - a[1].last)[0]?.[0];
+/** Ids of everything practised so far, latest first. */
+export const practised = () => Object.entries(progress).filter((e) => e[1].last).sort((a, b) => b[1].last - a[1].last).map((e) => e[0]);
+export function forget(id) {
+  delete progress[id];
+  write('fermata.progress', progress);
+}
+/** Keep one line of history per sitting; saving the same sitting again updates it. */
+export function saveVisit(id, visit) {
+  const log = (progress[id]?.log ?? []).filter((v) => v.t !== visit.t);
+  updateProgress(id, { log: [...log, visit].slice(-20) });
 }
 
 const days = read('fermata.days', {});
@@ -25,10 +33,12 @@ export function addPractice(seconds) {
   write('fermata.days', days);
 }
 export function practiceSummary() {
-  const at = (back) => { const d = new Date(); d.setDate(d.getDate() - back); return days[dayKey(d)] || 0; };
-  let week = 0;
-  for (let i = 0; i < 7; i++) week += at(i);
-  return { today: Math.round(at(0) / 60), week: Math.round(week / 60) };
+  const week = [6, 5, 4, 3, 2, 1, 0].map((back) => {
+    const date = new Date();
+    date.setDate(date.getDate() - back);
+    return { date, minutes: (days[dayKey(date)] || 0) / 60 };
+  });
+  return { week, total: Math.ceil(week.reduce((sum, d) => sum + d.minutes, 0)) };
 }
 
 // Imported music goes in IndexedDB, which has room for large pieces
@@ -56,6 +66,5 @@ export const saveScore = async (score) => {
 };
 export const deleteScore = async (id) => {
   await run('readwrite', (s) => s.delete(id));
-  delete progress[id];
-  write('fermata.progress', progress);
+  forget(id);
 };

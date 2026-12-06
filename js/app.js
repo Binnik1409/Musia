@@ -1,13 +1,13 @@
 // Screens and controls. The music logic lives in engine.js, listening in audio.js/detector.js.
 import { library, LEVELS } from './library.js';
 import { importFile } from './importers.js';
-import { measureAt, midiName } from './model.js';
+import { chosenNotes, measureAt, midiName } from './model.js';
 import { Session } from './engine.js';
 import { Mic, Synth } from './audio.js';
 import { SheetView, drawIncipit } from './sheet.js';
 import { FallingView } from './falling.js';
 import {
-  addPractice, deleteScore, importedScores, lastPractised, practiceSummary, progressFor, saveScore, saveSettings, settings, updateProgress,
+  addPractice, deleteScore, forget, importedScores, practiceSummary, practised, progressFor, saveScore, saveSettings, saveVisit, settings, updateProgress,
 } from './store.js';
 
 const $ = (id) => document.getElementById(id);
@@ -18,7 +18,7 @@ function readTheme() {
   const css = getComputedStyle(document.documentElement);
   const v = (n) => css.getPropertyValue('--' + n).trim();
   theme = {
-    paper: v('paper'), paperClear: v('paper-clear'), ink: v('ink'), soft: v('soft'), faint: v('faint'), staff: v('staff'), cursor: v('cursor'),
+    paper: v('paper'), paperClear: v('paper-clear'), ink: v('ink'), soft: v('soft'), faint: v('faint'), unplayed: v('unplayed'), staff: v('staff'), cursor: v('cursor'),
     stage: v('stage'), lane: '#ffffff24', laneSoft: '#ffffff0f', stageText: '#9aa3ab', onBar: '#10151a',
     whiteKey: '#eef0ef', blackKey: '#17191d', keyText: '#5a636c', felt: v('felt'), right: v('ok'), wrong: v('bad'),
     hand: { R: { main: v('right-hand'), dark: v('right-hand-dark') }, L: { main: v('left-hand'), dark: v('left-hand-dark') } },
@@ -39,10 +39,14 @@ $('toast').onclick = () => ($('toast').hidden = true);
 
 // ---------- Library ----------
 
-let tab = 'piece';
+const HEADINGS = { sessions: 'My sessions', music: 'Music', practices: 'Practices' };
+let tab = 'sessions';
+let query = '';
+const filter = { music: '', practices: '' };
 let mine = [];
 
 const itemFor = (id) => library.find((p) => p.id === id) ?? mine.find((p) => p.id === id);
+const el = (tag, className = '', text = '') => Object.assign(document.createElement(tag), { className, textContent: text });
 
 async function loadMine() {
   try {
@@ -57,63 +61,251 @@ async function loadMine() {
 function showLibrary() {
   $('practice').hidden = true;
   $('library').hidden = false;
-  const { today, week } = practiceSummary();
-  $('summary').textContent = week ? `${today} min today, ${week} min in the last 7 days` : 'Plays along at your pace: it waits for the right note.';
-  for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-selected', b.dataset.tab === tab);
-
-  const list = $('list');
-  list.replaceChildren();
-  const section = (name, items) => {
-    if (!items.length) return;
-    if (name) list.append(Object.assign(document.createElement('h3'), { textContent: name }));
-    for (const it of items) list.append(row(it));
-  };
-  if (tab === 'mine') {
-    if (!mine.length) {
-      const d = document.createElement('div');
-      d.className = 'empty';
-      d.innerHTML = '<p><strong>Add your own music.</strong> Open MIDI (.mid) or MusicXML (.musicxml, .mxl) files from your phone. MuseScore and most notation programs can export both.</p><p>MusicXML gives the best sheet music. Files stay on this phone.</p>';
-      list.append(d);
-    }
-    const add = Object.assign(document.createElement('button'), { className: 'main', textContent: 'Add music file' });
-    add.onclick = () => $('file').click();
-    section('', mine);
-    list.append(add);
-  } else if (tab === 'piece') {
-    const last = itemFor(lastPractised());
-    if (last) section('Pick up where you left off', [last]);
-    LEVELS.forEach((name, lv) => section(name, library.filter((p) => p.kind === 'piece' && p.level === lv)));
-  } else {
-    const ex = library.filter((p) => p.kind === 'exercise');
-    for (const g of new Set(ex.map((p) => p.group))) section(g, ex.filter((p) => p.group === g));
+  $('heading').textContent = HEADINGS[tab];
+  for (const b of document.querySelectorAll('.tabs button')) {
+    if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
   }
+  $('finder').hidden = tab !== 'music';
+  $('filter').hidden = tab === 'sessions';
+  showList();
+}
+
+function showList() {
+  $('list').replaceChildren();
+  ({ sessions: listSessions, music: listMusic, practices: listPractices })[tab]();
   drawIncipits();
 }
 
-function row(it) {
-  const b = document.createElement('button');
-  b.className = 'item';
-  const head = document.createElement('span');
-  head.className = 'head';
-  head.append(Object.assign(document.createElement('b'), { textContent: it.title }));
-  const { best } = progressFor(it.id);
-  if (best !== undefined) head.append(Object.assign(document.createElement('span'), { className: 'best', textContent: `best ${best}%` }));
-  b.append(head);
-  if (it.composer) b.append(Object.assign(document.createElement('small'), { textContent: it.composer }));
-  if (!it.random) {
-    const c = document.createElement('canvas');
-    c.item = it;
-    b.append(c);
+function section(name, items, card = songCard) {
+  if (!items.length) return;
+  if (name) $('list').append(el('h2', '', name));
+  const grid = el('div', 'cards');
+  grid.append(...items.map(card));
+  $('list').append(grid);
+}
+
+/** A row of buttons that narrow the list to one group. */
+function showFilter(names) {
+  if (!names.includes(filter[tab])) filter[tab] = '';
+  $('filter').replaceChildren(...['', ...names].map((name) => {
+    const b = el('button', '', name || 'All');
+    b.setAttribute('aria-pressed', name === filter[tab]);
+    b.onclick = () => { filter[tab] = name; showList(); };
+    return b;
+  }));
+}
+
+function listSessions() {
+  const items = practised().map(itemFor).filter(Boolean);
+  if (!items.length) {
+    const d = el('div', 'empty');
+    d.append(el('p', '', 'Songs you practise will show up here, so you can carry on where you stopped.'));
+    const go = el('button', 'main', 'Find a song');
+    go.onclick = () => openTab('music');
+    d.append(go);
+    $('list').append(d);
+    return;
   }
-  b.onclick = () => openPiece(it);
+  $('list').append(weekChart());
+  section('', items, sessionCard);
+}
+
+function weekChart() {
+  const { week, total } = practiceSummary();
+  const box = el('div', 'week');
+  const sum = el('p');
+  sum.append(el('b', '', `${total} min`), ' in the last 7 days');
+  const days = el('div', 'days');
+  days.setAttribute('aria-hidden', 'true');
+  const most = Math.max(10, ...week.map((d) => d.minutes));
+  for (const { date, minutes } of week) {
+    const day = el('span', '', date.toLocaleDateString('en', { weekday: 'narrow' }));
+    const bar = el('i');
+    bar.style.height = minutes ? `${Math.max(12, (minutes / most) * 100)}%` : '0';
+    const track = el('span', 'track');
+    track.append(bar);
+    day.prepend(track);
+    days.append(day);
+  }
+  box.append(sum, days);
+  return box;
+}
+
+const plain = (t) => (t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+function listMusic() {
+  const songs = [...mine, ...library.filter((p) => p.kind === 'piece')];
+  const groupOf = (p) => (p.kind === 'mine' ? 'Added by you' : LEVELS[p.level]);
+  const groups = [...new Set(songs.map(groupOf))];
+  showFilter(groups);
+  const words = plain(query).split(/\s+/).filter(Boolean);
+  // A search looks through everything, whichever group was open
+  $('filter').hidden = words.length > 0;
+  const found = songs.filter((p) => (words.length
+    ? words.every((w) => plain(`${p.title} ${p.composer}`).includes(w))
+    : !filter.music || groupOf(p) === filter.music));
+  if (words.length) section('', found);
+  else for (const g of groups) section(g, found.filter((p) => groupOf(p) === g));
+
+  const add = el('div', 'add');
+  add.append(
+    el('h2', '', found.length ? 'Add another song' : `“${query.trim()}” isn’t in Musia yet`),
+    el('p', '', 'You can add songs as MIDI (.mid) or MusicXML (.musicxml, .mxl) files. MusicXML gives the best sheet music. The files stay on this phone.'),
+  );
+  const pick = el('button', found.length ? 'second' : 'main', 'Add music file');
+  pick.onclick = () => $('file').click();
+  add.append(pick);
+  $('list').append(add);
+}
+
+const GROUPS = ['Chords', 'Scales', 'Arpeggios', 'Finger technique', 'Note reading'];
+function listPractices() {
+  showFilter(GROUPS);
+  for (const g of GROUPS) if (!filter.practices || filter.practices === g) section(g, library.filter((p) => p.group === g));
+}
+
+function musicLine(it, bar = 0) {
+  const c = el('canvas');
+  Object.assign(c, { item: it, bar });
+  return c;
+}
+
+function songCard(it) {
+  const b = el('button', 'card');
+  const head = el('span', 'head');
+  head.append(el('b', '', it.title));
+  const { best } = progressFor(it.id);
+  if (best !== undefined) head.append(el('span', 'best', `Best ${best}%`));
+  b.append(head);
+  if (it.composer) b.append(el('small', '', it.composer));
+  if (!it.random) b.append(musicLine(it));
+  b.onclick = () => openSetup(it);
   return b;
+}
+
+const HANDS = { L: 'Left hand', RL: 'Both hands', R: 'Right hand' };
+const PARTS = { all: '', chords: 'chords', single: 'single notes' };
+const playingText = (o) => [HANDS[o.hands], PARTS[o.part ?? 'all']].filter(Boolean).join(', ');
+
+function dayText(t) {
+  const start = (d) => new Date(d).setHours(0, 0, 0, 0);
+  const ago = Math.round((start(Date.now()) - start(t)) / 864e5);
+  return ago <= 0 ? 'Today' : ago === 1 ? 'Yesterday' : ago < 7 ? `${ago} days ago` : new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+}
+
+/** Where to carry on: 0 when the last run was finished. */
+const resumeBar = (it, sc) => (it.random ? 0 : Math.min(progressFor(it.id).bar ?? 0, sc.measures.length - 1));
+
+function sessionCard(it) {
+  const p = progressFor(it.id), sc = it.load(), bar = resumeBar(it, sc);
+  const box = el('article', 'card session');
+  const open = el('button', 'about');
+  const head = el('span', 'head');
+  head.append(el('b', '', it.title));
+  if (p.best !== undefined) head.append(el('span', 'best', `Best ${p.best}%`));
+  open.append(head, el('small', '', `${dayText(p.last)}, ${playingText(startingOptions(it, sc)).toLowerCase()}`));
+  if (!it.random) open.append(musicLine(it, bar));
+  open.onclick = () => openSetup(it);
+  const foot = el('div', 'foot');
+  const place = el('div', 'place');
+  if (bar) {
+    place.append(el('span', '', `Bar ${bar + 1} of ${sc.measures.length}`));
+    const track = el('span', 'track'), done = el('i');
+    done.style.width = `${(bar / sc.measures.length) * 100}%`;
+    track.append(done);
+    place.append(track);
+  } else place.append(el('span', '', p.log?.at(-1)?.done ? 'Finished last time' : 'From the beginning'));
+  const go = el('button', 'main', bar ? 'Continue' : 'Play again');
+  go.setAttribute('aria-label', `${go.textContent}: ${it.title}`);
+  go.onclick = () => openPiece(it);
+  foot.append(place, go);
+  box.append(open, foot);
+  return box;
+}
+
+// ---------- Choosing what to play ----------
+
+/** What was chosen last time, as far as it fits the piece. */
+function startingOptions(it, sc) {
+  const saved = progressFor(it.id);
+  const has = (h) => sc.notes.some((n) => n.hand === h);
+  const both = has('R') && has('L');
+  const o = { hands: both ? saved.hands ?? 'RL' : has('R') ? 'R' : 'L', part: saved.part ?? 'all', both };
+  if (!chosenNotes(sc, o.hands, o.part).length) o.part = 'all';
+  return o;
+}
+
+/** Show the current choices in a dialog and react when one is tapped. */
+function fillChoices(root, sc, o, changed) {
+  const show = () => {
+    const chords = chosenNotes(sc, o.hands, 'chords').length > 0;
+    for (const [opt, value] of [['hands', o.hands], ['part', o.part]]) {
+      for (const b of root.querySelector(`[data-opt=${opt}]`).children) {
+        b.setAttribute('aria-pressed', b.dataset.v === value);
+        b.disabled = opt === 'hands' ? !o.both && b.dataset.v !== value : b.dataset.v === 'chords' && !chords;
+      }
+    }
+    const where = o.hands === 'RL' ? 'this piece' : `the ${HANDS[o.hands].toLowerCase()} here`;
+    root.querySelector('.part-help').textContent = !chords ? `There are no chords in ${where}, only one note at a time.`
+      : { all: 'Everything as written.', chords: 'Only the places where one hand plays several notes at once.', single: 'One note at a time in each hand. Chords become their main note.' }[o.part];
+  };
+  for (const opt of ['hands', 'part']) {
+    for (const b of root.querySelector(`[data-opt=${opt}]`).children) b.onclick = () => {
+      if (o[opt] === b.dataset.v) return;
+      o[opt] = b.dataset.v;
+      if (!chosenNotes(sc, o.hands, o.part).length) o.part = 'all';
+      show();
+      changed();
+    };
+  }
+  show();
+}
+
+function openSetup(it) {
+  const sc = it.load(), o = startingOptions(it, sc), p = progressFor(it.id), bar = resumeBar(it, sc);
+  $('setup-title').textContent = it.title;
+  $('setup-by').textContent = it.composer ?? '';
+  fillChoices($('setup'), sc, o, () => {});
+  const go = (fromStart) => {
+    updateProgress(it.id, { hands: o.hands, part: o.part });
+    $('setup').close();
+    openPiece(it, { sc, fromStart });
+  };
+  $('setup-go').textContent = bar ? `Continue from bar ${bar + 1}` : 'Practise';
+  $('setup-go').onclick = () => go(false);
+  $('setup-restart').hidden = !bar;
+  $('setup-restart').onclick = () => go(true);
+  const log = (p.log ?? []).slice(-5).reverse();
+  $('setup-past').hidden = !log.length;
+  $('setup-log').replaceChildren(...log.map((v) => {
+    const li = el('li');
+    li.append(el('span', '', dayText(v.t)), el('span', '', playingText(v)), el('span', '', `${Math.max(1, Math.round(v.s / 60))} min`), el('b', '', v.acc === null ? '' : `${v.acc}%`));
+    return li;
+  }));
+  $('forget').hidden = !p.last;
+  $('forget').onclick = () => {
+    if (!confirm(`Remove “${it.title}” from My sessions? Its history and best score are deleted too.`)) return;
+    forget(it.id);
+    $('setup').close();
+    showList();
+  };
+  $('remove').hidden = it.kind !== 'mine';
+  $('remove').onclick = async () => {
+    if (!confirm(`Delete “${it.title}” from this phone? This can’t be undone.`)) return;
+    await deleteScore(it.id);
+    await loadMine();
+    $('setup').close();
+    showList();
+  };
+  $('setup').showModal();
+  $('setup').scrollTop = 0;
 }
 
 const seen = new IntersectionObserver((entries) => {
   for (const e of entries) {
     if (!e.isIntersecting) continue;
     seen.unobserve(e.target);
-    drawIncipit(e.target, e.target.item.load(), { ...theme, paper: getComputedStyle(document.documentElement).getPropertyValue('--ground').trim(), paperClear: 'transparent' });
+    drawIncipit(e.target, e.target.item.load(), theme, e.target.bar);
   }
 }, { rootMargin: '300px' });
 async function drawIncipits() {
@@ -122,7 +314,14 @@ async function drawIncipits() {
   for (const c of document.querySelectorAll('#list canvas')) seen.observe(c);
 }
 
-for (const b of document.querySelectorAll('.tabs button')) b.onclick = () => { tab = b.dataset.tab; showLibrary(); scrollTo(0, 0); };
+function openTab(name) {
+  tab = name;
+  showLibrary();
+  scrollTo(0, 0);
+}
+for (const b of document.querySelectorAll('.tabs button')) b.onclick = () => openTab(b.dataset.tab);
+$('search').oninput = (e) => { query = e.target.value; showList(); };
+$('search').onkeydown = (e) => { if (e.key === 'Enter') e.target.blur(); };
 
 $('file').onchange = async (e) => {
   const files = [...e.target.files];
@@ -137,7 +336,9 @@ $('file').onchange = async (e) => {
     }
   }
   await loadMine();
+  if (added) { query = $('search').value = ''; filter.music = ''; }
   showLibrary();
+  if (added) scrollTo(0, 0);
   if (added && added === files.length) toast(added === 1 ? `Added “${mine[0].title}”` : `Added ${added} pieces`);
 };
 
@@ -155,8 +356,10 @@ const mic = new Mic({
 });
 
 let item, score, session, opts;
+let chosen = new Set(); // the notes being practised
+let visit; // this sitting's line in the history
 let mode = 'idle'; // idle | practise | listen
-let clock = 0, wakeUntil = 0, lastPos = null, lastHit = 0, practised = 0;
+let clock = 0, wakeUntil = 0, lastPos = null, lastHit = 0, unsaved = 0;
 let screenLock = null;
 
 const sheet = new SheetView($('sheet'), {
@@ -180,22 +383,22 @@ const bars = new FallingView($('bars'), {
 
 const redraw = () => (wakeUntil = clock + 1.4);
 
-async function openPiece(it) {
+async function openPiece(it, { sc = it.load(), fromStart = false } = {}) {
+  await document.fonts.load('20px Bravura').catch(() => {});
   item = it;
-  score = it.load();
-  const has = (h) => score.notes.some((n) => n.hand === h);
-  const both = has('R') && has('L');
-  const saved = progressFor(it.id);
-  opts = { hands: both ? saved.hands ?? 'RL' : has('R') ? 'R' : 'L', speed: saved.speed ?? 1, from: 0, to: score.measures.length - 1, loop: false, both };
+  score = sc;
+  opts = { ...startingOptions(it, sc), speed: progressFor(it.id).speed ?? 1, from: 0, to: sc.measures.length - 1, loop: false };
+  visit = { t: Date.now(), s: 0, acc: null, done: false };
   mode = 'idle';
   $('library').hidden = true;
   $('practice').hidden = false;
   $('title').textContent = it.title;
-  await document.fonts.load('20px Bravura').catch(() => {});
-  if ($('practice').hidden || item !== it) return;
   sheet.setScore(score);
   newSession();
+  const bar = fromStart ? 0 : resumeBar(it, sc);
+  if (bar) session.seekBar(bar);
   setView(settings.view);
+  updateControls();
   say('');
 }
 
@@ -203,14 +406,16 @@ function newSession() {
   // A hand can be silent in the chosen section: then there is nothing to wait for
   const s = new Session(score, opts);
   if (!s.steps.length) {
-    toast('There are no notes for that hand in this section');
-    opts.hands = opts.both ? 'RL' : opts.hands;
+    toast('There is nothing to play in this section with those choices, so here is the whole piece');
+    if (!chosenNotes(score, opts.hands, opts.part).length) opts.part = 'all';
     opts.from = 0;
     opts.to = score.measures.length - 1;
     return newSession();
   }
   session = s;
-  bars.setScore(score, opts.hands);
+  const notes = chosenNotes(score, opts.hands, opts.part);
+  chosen = new Set(notes);
+  bars.setScore(score, notes);
   s.addEventListener('step', expectNext);
   s.addEventListener('hit', (e) => { lastHit = clock; bars.flash(e.detail.midi, 'right', clock); redraw(); });
   s.addEventListener('wrong', (e) => { bars.flash(e.detail.midi, 'wrong', clock); say(`That was ${midiName(e.detail.midi, keyNow())}. Try again.`); redraw(); });
@@ -262,7 +467,7 @@ async function startPractice() {
 }
 
 function pause(message = '') {
-  logPractice();
+  savePractice();
   stopListening();
   session.playing = false;
   mode = 'idle';
@@ -273,17 +478,24 @@ function pause(message = '') {
   redraw();
 }
 
-function logPractice() {
-  if (practised > 1) addPractice(practised);
-  practised = 0;
+/** Runs at every pause, because iOS can close the app at any moment after that. */
+function savePractice() {
+  if (mode !== 'practise') return;
+  if (unsaved > 1) addPractice(unsaved);
+  visit.s += unsaved;
+  unsaved = 0;
+  Object.assign(visit, { hands: opts.hands, part: opts.part, done: session.done });
+  if (session.passed) visit.acc = session.result.accuracy;
+  updateProgress(item.id, { last: Date.now(), bar: session.done ? 0 : session.bar });
+  if (session.passed) saveVisit(item.id, { ...visit, s: Math.round(visit.s) });
 }
 
 function finish() {
-  const full = opts.from === 0 && opts.to === score.measures.length - 1;
+  const full = session.complete && opts.from === 0 && opts.to === score.measures.length - 1;
   const r = session.result;
   pause();
   const p = progressFor(item.id);
-  if (full && opts.hands === (opts.both ? 'RL' : opts.hands)) updateProgress(item.id, { best: Math.max(p.best ?? 0, r.accuracy), runs: (p.runs ?? 0) + 1 });
+  if (full && opts.part === 'all' && (!opts.both || opts.hands === 'RL')) updateProgress(item.id, { best: Math.max(p.best ?? 0, r.accuracy), runs: (p.runs ?? 0) + 1 });
   $('acc').textContent = r.accuracy + '%';
   const t = r.trouble;
   const names = t.map((b) => b + 1).sort((a, b) => a - b);
@@ -296,7 +508,7 @@ function finish() {
     // The worst bar plus a lead-in from the bar before it
     const to = t[0], from = Math.max(0, to - 1);
     drill.textContent = from === to ? `Repeat bar ${to + 1}` : `Repeat bars ${from + 1}–${to + 1}`;
-    drill.onclick = () => { $('finish').close(); Object.assign(opts, { from, to, loop: true }); newSession(); startPractice(); toast('Change the section in Options when you want the whole piece again', 4500); };
+    drill.onclick = () => { $('finish').close(); Object.assign(opts, { from, to, loop: true }); newSession(); startPractice(); toast('Tap the choices above the music when you want the whole piece again', 4500); };
   }
   $('again').className = drill.hidden ? 'main' : 'quiet';
   $('finish').showModal();
@@ -311,7 +523,9 @@ $('leave').onclick = () => { $('finish').close(); leave(); };
 
 function leave() {
   pause();
+  if (visit.acc !== null) tab = 'sessions'; // something was played, so it is at the top there
   showLibrary();
+  scrollTo(0, 0);
 }
 
 // Listening to the app play it
@@ -341,9 +555,9 @@ function tickListen(dt) {
   const last = score.measures[opts.to], end = last.start + last.len;
   session.pos += rate * dt;
   const ahead = session.pos + rate * 0.12;
-  for (const n of score.notes) {
+  for (const n of chosen) {
     if (n.start > ahead) break;
-    if (n.start <= heardTo || n.start >= end || !opts.hands.includes(n.hand)) continue;
+    if (n.start <= heardTo || n.start >= end) continue;
     synth.play(n.midi, (n.dur / rate) * 0.95, (n.start - session.pos) / rate);
   }
   heardTo = Math.max(heardTo, ahead);
@@ -367,22 +581,19 @@ document.addEventListener('visibilitychange', () => {
 // ---------- Controls ----------
 
 function updateControls() {
-  $('start').textContent = mode === 'practise' ? 'Pause' : session.passed && !session.done ? 'Continue' : 'Start';
+  $('start').textContent = mode === 'practise' ? 'Pause' : session.index > 0 && !session.done ? 'Continue' : 'Start';
   $('listen').textContent = mode === 'listen' ? 'Stop' : 'Listen';
   $('skip').disabled = mode !== 'practise';
   $('status').classList.toggle('live', mode === 'practise' && mic.on);
-  for (const b of $('hands').children) {
-    b.setAttribute('aria-pressed', b.dataset.v === opts.hands);
-    b.disabled = false;
-  }
-  $('hands').hidden = !opts.both;
+  $('playing').textContent = playingText(opts);
 }
 
+const viewButtons = document.querySelectorAll('[data-opt=view] button');
 function setView(v) {
   settings.view = v;
   saveSettings();
   $('stage').dataset.view = v;
-  for (const b of $('view').children) b.setAttribute('aria-pressed', b.dataset.v === v);
+  for (const b of viewButtons) b.setAttribute('aria-pressed', b.dataset.v === v);
   sizeViews();
 }
 function sizeViews() {
@@ -399,13 +610,7 @@ $('back').onclick = leave;
 $('start').onclick = () => (mode === 'practise' ? pause() : startPractice());
 $('listen').onclick = listen;
 $('skip').onclick = () => { session.skip(); redraw(); };
-for (const b of $('view').children) b.onclick = () => setView(b.dataset.v);
-for (const b of $('hands').children) b.onclick = () => {
-  if (b.dataset.v === opts.hands) return;
-  opts.hands = b.dataset.v;
-  updateProgress(item.id, { hands: opts.hands });
-  keepGoing();
-};
+for (const b of viewButtons) b.onclick = () => setView(b.dataset.v);
 $('sheet').addEventListener('pointermove', redraw);
 
 /** Apply changed options without losing the place in the piece. */
@@ -432,7 +637,12 @@ $('options-open').onclick = () => {
   $('loop').checked = opts.loop;
   $('names').checked = settings.names;
   $('fingers').checked = settings.fingers;
-  $('remove').hidden = item.kind !== 'mine';
+  fillChoices($('options'), score, opts, () => {
+    updateProgress(item.id, { hands: opts.hands, part: opts.part });
+    keepGoing();
+    $('from').value = opts.from;
+    $('to').value = opts.to;
+  });
   $('options').showModal();
 };
 $('speed').oninput = (e) => {
@@ -466,14 +676,6 @@ function applyLabels() {
   redraw();
 }
 $('names').onchange = $('fingers').onchange = labels;
-$('remove').onclick = async () => {
-  if (!confirm(`Delete “${item.title}” from this phone? This can’t be undone.`)) return;
-  $('options').close();
-  await deleteScore(item.id);
-  await loadMine();
-  leave();
-};
-
 // ---------- Mic check ----------
 
 function showHeard(midi) { $('mic-note').textContent = midiName(midi); }
@@ -501,7 +703,7 @@ $('a4').onchange = () => { saveSettings(); mic.detector?.setTuning(settings.a4);
 // ---------- Frame loop ----------
 
 function sheetColour(n) {
-  if (!opts.hands.includes(n.hand)) return theme.faint;
+  if (!chosen.has(n)) return theme.unplayed;
   if (mode === 'listen') return n.start <= session.pos + 1 && n.start + n.dur > session.pos ? theme.handInk[n.hand] : null;
   const step = session.step;
   if (!step || n.start < step.tick) return theme.soft;
@@ -519,7 +721,7 @@ function frame(ms) {
     if (mode === 'listen') tickListen(dt);
     else session.tick(dt);
     if (mode === 'practise') {
-      if (clock - lastHit < 60) practised += dt; // a forgotten phone isn't practice
+      if (clock - lastHit < 60) unsaved += dt; // a forgotten phone isn't practice
       $('meter').style.backgroundSize = `${mic.level * 100}% 100%`;
     }
     if (session.pos !== lastPos || clock < wakeUntil) {
@@ -545,7 +747,7 @@ function drawViews() {
   }
   if (settings.view !== 'sheet') {
     const next = listening
-      ? score.notes.filter((n) => opts.hands.includes(n.hand) && n.start <= session.pos && n.start + n.dur * 0.95 > session.pos)
+      ? [...chosen].filter((n) => n.start <= session.pos && n.start + n.dur * 0.95 > session.pos)
       : session.step?.notes ?? [];
     bars.draw({ pos: session.pos, now: clock, next, heard: listening ? null : session.heard }, theme);
   }
@@ -565,6 +767,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 $('names').checked = settings.names;
 $('fingers').checked = settings.fingers;
 applyLabels();
+setView(settings.view);
 showLibrary();
-loadMine().then(() => { if ($('practice').hidden && (mine.length || tab === 'mine')) showLibrary(); });
+loadMine().then(() => { if ($('practice').hidden && mine.length) showList(); });
 requestAnimationFrame(frame);

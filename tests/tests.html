@@ -6,7 +6,7 @@
 <script type="module">
 import { library } from '../js/library.js';
 import { importFile } from '../js/importers.js';
-import { buildScore, spell, stepsFor } from '../js/model.js';
+import { buildScore, chosenNotes, spell, stepsFor } from '../js/model.js';
 import { Session } from '../js/engine.js';
 import { Detector } from '../js/detector.js';
 import { engrave } from '../js/sheet.js';
@@ -64,6 +64,31 @@ await test('section loops and hands are respected', () => {
   s.playing = true;
   play(s, 43);
   eq([s.index, s.playing], [0, true]);
+});
+
+await test('chords only and single notes only', () => {
+  const s = buildScore({ title: 'C', time: [4, 4], key: 0, tempo: 60, R: 'C4q E+G D F', L: 'C3+G3h A2' });
+  const midis = (hands, part) => stepsFor(s, hands, 0, 0, part).map((x) => x.midis);
+  eq(midis('RL', 'chords'), [[48, 55], [64, 67]], 'chords');
+  eq(midis('RL', 'single'), [[48, 60], [67], [45, 62], [65]], 'single');
+  eq(midis('L', 'single'), [[48], [45]], 'left single');
+  eq(chosenNotes(s, 'RL').length, s.notes.length);
+  for (const l of library) {
+    const p = l.load(), one = chosenNotes(p, 'RL', 'single');
+    eq(new Set(one.map((n) => n.hand + n.start)).size, one.length, l.title);
+    eq(new Set(p.notes.map((n) => n.hand + n.start)).size, one.length, l.title + ' keeps its rhythm');
+  }
+});
+
+await test('knows a complete run from one started in the middle', () => {
+  const run = (bar) => {
+    const s = new Session(tune, { hands: 'L' });
+    s.playing = true;
+    if (bar) s.seekBar(bar);
+    play(s, 48, 43);
+    return [s.done, s.complete];
+  };
+  eq([run(0), run(1)], [[true, true], [true, false]]);
 });
 
 await test('reads MIDI', async () => {

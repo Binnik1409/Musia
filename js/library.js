@@ -245,6 +245,30 @@ const EXERCISES = [
   arpeggio('C', 0), arpeggio('G', 1), arpeggio('F', -1), arpeggio('A', 0, true),
   cadence('C', 0), cadence('G', 1), cadence('F', -1),
   {
+    id: 'chords-major', title: 'Major chords', composer: 'C, F, G, D, E and A', group: 'Chords', level: 2,
+    time: [4, 4], key: 0, tempo: 66,
+    R: 'C4+E+Gh F4+A+C5 | G4+B+D5 C4+E+G | D4+F#+A E4+G#+B | A3+C#4+E G3+B+D4 | C4+E+Gw',
+    L: 'C3+E+Gh F3+A+C4 | G3+B+D4 C3+E+G | D3+F#+A E3+G#+B | A2+C#3+E G2+B+D3 | C3+E+Gw',
+  },
+  {
+    id: 'chords-minor', title: 'Minor chords', composer: 'Am, Dm, Em, Cm, Fm and Gm', group: 'Chords', level: 2,
+    time: [4, 4], key: 0, tempo: 66,
+    R: 'A3+C4+Eh D4+F+A | E4+G+B A3+C4+E | C4+Eb+G F4+Ab+C5 | G4+Bb+D5 C4+Eb+G | A3+C4+Ew',
+    L: 'A2+C3+Eh D3+F+A | E3+G+B A2+C3+E | C3+Eb+G F3+Ab+C4 | G3+Bb+D4 C3+Eb+G | A2+C3+Ew',
+  },
+  {
+    id: 'four-chords', title: 'Four-chord loop: C – G – Am – F', composer: 'Found in countless pop songs', group: 'Chords', level: 2,
+    time: [4, 4], key: 0, tempo: 84,
+    R: 'C4+E+Gw | B3+D4+G | C4+E+A | C4+F+A | C4+E+Gh C4+E+G | B3+D4+G B3+D4+G | C4+E+A C4+E+A | C4+F+A C4+F+A | C4+E+Gw',
+    L: 'C3w | G2 | A2 | F2 | C3h C3 | G2 G2 | A2 A2 | F2 F2 | C3w',
+  },
+  {
+    id: 'chords-seventh', title: 'Seventh chords: Dm7 – G7 – Cmaj7', composer: 'The basic jazz progression', group: 'Chords', level: 3,
+    time: [4, 4], key: 0, tempo: 66,
+    R: 'D4+F+A+C5w | D4+F+G+B | C4+E+G+B | C4+E+G+B | D4+F+A+C5h D4+F+G+B | C4+E+G+Bw',
+    L: 'D3w | G2 | C3 | C3 | D3h G2 | C3w',
+  },
+  {
     id: 'inversions', title: 'C major inversions', composer: 'Same chord, three shapes', group: 'Chords', level: 2,
     time: [4, 4], key: 0, tempo: 72,
     R: 'C4+E+Gh^1+3+5 E4+G+C5^1+2+5 | G4+C5+E5^1+3+5 C5+E+G | G4+C5+E E4+G+C5 | C4+E+Gw',

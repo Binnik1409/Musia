@@ -27,10 +27,11 @@ export class FallingView {
     canvas.addEventListener('pointercancel', up);
   }
 
-  setScore(score, hands) {
+  /** notes: the ones being practised, in order */
+  setScore(score, notes) {
     this.score = score;
-    this.hands = hands;
-    const own = score.notes.filter((n) => hands.includes(n.hand)).map((n) => n.midi);
+    this.notes = notes;
+    const own = notes.map((n) => n.midi);
     let lo = Math.min(...own), hi = Math.max(...own);
     // Round out to whole groups of keys, never fewer than about two octaves
     lo -= [0, 1, 2, 3, 4, 0, 1, 2, 3, 4, 5, 6][lo % 12];
@@ -89,7 +90,7 @@ export class FallingView {
     if (!this.score || !this.w) return;
     if (!this.keys) this.#place();
     const { ctx, dpr, w, top } = this;
-    const { score, hands } = this;
+    const { score, notes } = this;
     const ppt = Math.max(0.9, Math.min(1.9, top / (TPQ * 5)));
     const yOf = (t) => top - (t - state.pos) * ppt;
 
@@ -124,9 +125,9 @@ export class FallingView {
     ctx.rect(0, 0, w, top);
     ctx.clip();
     ctx.textAlign = 'center';
-    for (const n of score.notes) {
+    for (const n of notes) {
       if (n.start > until) break;
-      if (n.start + n.dur < state.pos || !hands.includes(n.hand)) continue;
+      if (n.start + n.dur < state.pos) continue;
       const k = this.keys.get(n.midi);
       if (!k) continue;
       const pad = k.black ? 0 : Math.min(2, k.w * 0.08);

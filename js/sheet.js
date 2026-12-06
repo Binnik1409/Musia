@@ -692,13 +692,15 @@ export class SheetView {
   }
 }
 
-/** The first few notes of a piece, for the library list. */
-export function drawIncipit(canvas, score, theme) {
+/** A few bars of a piece, for the lists: the opening, or the place the player had reached. */
+export function drawIncipit(canvas, score, theme, fromBar = 0) {
   const v = new SheetView(canvas);
-  const bars = score.measures.slice(0, 6);
+  const first = score.measures[fromBar].start;
+  const bars = score.measures.slice(fromBar, fromBar + 6).map((m) => ({ ...m, start: m.start - first }));
   const end = bars.at(-1).start + bars.at(-1).len;
-  const hand = score.notes[0].hand === 'L' && !score.notes.some((n) => n.hand === 'R' && n.start < end) ? 'L' : 'R';
-  const notes = score.notes.filter((n) => n.hand === hand && n.start < end).map(({ finger, ...n }) => ({ ...n, dur: Math.min(n.dur, end - n.start) }));
+  const here = score.notes.filter((n) => n.start >= first && n.start < first + end);
+  const hand = here.some((n) => n.hand === 'R') ? 'R' : 'L';
+  const notes = here.filter((n) => n.hand === hand).map(({ finger, ...n }) => ({ ...n, start: n.start - first, dur: Math.min(n.dur, first + end - n.start) }));
   if (!notes.length) return;
   v.setScore({ ...score, measures: bars, notes, end });
   v.options.fingers = false;

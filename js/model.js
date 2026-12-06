@@ -140,13 +140,33 @@ export const measureAt = (score, tick) => {
   return lo;
 };
 
+/**
+ * The notes the player has chosen to practise. part is 'all', 'chords' (only where
+ * one hand plays two or more keys at once) or 'single' (one note at a time in each
+ * hand: the top note in the right hand, which is usually the tune, and the bass in the left).
+ */
+export function chosenNotes(score, hands, part = 'all') {
+  const own = score.notes.filter((n) => hands.includes(n.hand));
+  if (part === 'all') return own;
+  const struck = new Map();
+  for (const n of own) {
+    const k = n.hand + n.start;
+    if (!struck.has(k)) struck.set(k, []);
+    struck.get(k).push(n);
+  }
+  return own.filter((n) => {
+    const g = struck.get(n.hand + n.start); // lowest first
+    return part === 'chords' ? g[0].midi !== g.at(-1).midi : n === (n.hand === 'R' ? g.at(-1) : g[0]);
+  });
+}
+
 /** Group notes that start together into the steps the player has to get right. */
-export function stepsFor(score, hands, fromBar = 0, toBar = score.measures.length - 1) {
+export function stepsFor(score, hands, fromBar = 0, toBar = score.measures.length - 1, part = 'all') {
   const a = score.measures[fromBar].start;
   const b = score.measures[toBar].start + score.measures[toBar].len;
   const steps = [];
-  for (const n of score.notes) {
-    if (n.start < a || n.start >= b || !hands.includes(n.hand)) continue;
+  for (const n of chosenNotes(score, hands, part)) {
+    if (n.start < a || n.start >= b) continue;
     let s = steps[steps.length - 1];
     if (!s || s.tick !== n.start) steps.push((s = { tick: n.start, notes: [], midis: [] }));
     s.notes.push(n);
