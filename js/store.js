@@ -1,4 +1,5 @@
 // Everything the app remembers lives on this device only.
+// The storage names still say "fermata", the app's first name: changing them would lose saved practice history.
 const read = (key, def) => {
   try { return { ...def, ...JSON.parse(localStorage.getItem(key) || '{}') }; } catch { return { ...def }; }
 };

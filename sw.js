@@ -1,6 +1,6 @@
 // Makes the app work offline. Online, it always tries for the newest version first,
 // so an update on the web page reaches the phone without reinstalling.
-const CACHE = 'fermata-1';
+const CACHE = 'musia-1';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'fonts/Bravura.woff2',
   'js/app.js', 'js/audio.js', 'js/detector.js', 'js/engine.js', 'js/falling.js', 'js/importers.js',
@@ -14,7 +14,7 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {
-    for (const k of await caches.keys()) if (k.startsWith('fermata-') && k !== CACHE) await caches.delete(k);
+    for (const k of await caches.keys()) if (/^(musia|fermata)-/.test(k) && k !== CACHE) await caches.delete(k);
     await self.clients.claim();
   })());
 });

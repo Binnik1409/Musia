@@ -1,6 +1,6 @@
 {
-  "name": "Fermata – piano practice",
-  "short_name": "Fermata",
+  "name": "Musia – piano practice",
+  "short_name": "Musia",
   "description": "Piano practice that waits until you play the right note.",
   "id": "./",
   "start_url": "./",
