@@ -1,0 +1,152 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Fermata tests</title>
+<style>body{font:15px system-ui;margin:2em} .bad{color:#c00;font-weight:600}</style>
+<h1>Fermata tests</h1>
+<script type="module">
+import { library } from '../js/library.js';
+import { importFile } from '../js/importers.js';
+import { buildScore, spell, stepsFor } from '../js/model.js';
+import { Session } from '../js/engine.js';
+import { Detector } from '../js/detector.js';
+import { engrave } from '../js/sheet.js';
+
+const out = [];
+async function test(name, fn) {
+  let err = '';
+  try { await fn(); } catch (e) { err = e.message; }
+  out.push(!err);
+  document.body.append(Object.assign(document.createElement('p'), { className: err ? 'bad' : '', textContent: err ? `FAIL ${name}: ${err}` : `ok ${name}` }));
+}
+const eq = (a, b, what = '') => { const [x, y] = [JSON.stringify(a), JSON.stringify(b)]; if (x !== y) throw new Error(`${what} got ${x}, expected ${y}`); };
+const bytes = (s) => new TextEncoder().encode(s).buffer;
+
+await test('every library piece loads and can be engraved', () => {
+  for (const l of library) {
+    const s = l.load();
+    engrave(s);
+    if (s.notes.some((n) => !(n.midi >= 21 && n.midi <= 108 && n.dur > 0))) throw new Error(l.title + ' has an impossible note');
+  }
+  eq(new Set(library.map((l) => l.id)).size, library.length, 'unique ids');
+});
+
+await test('spelling follows the key', () => {
+  eq([spell(66, 1), spell(70, -1), spell(60, 0), spell(59, -6)].map((n) => n.step + n.alter + n.oct), ['F14', 'B-14', 'C04', 'C-14']);
+});
+
+const tune = buildScore({ title: 'T', time: [4, 4], key: 0, tempo: 60, R: 'C4q C E+G C5~ | C5w', L: 'C3w | rh G2h' });
+await test('ties become one note', () => eq(tune.notes.filter((n) => n.midi === 72).map((n) => n.dur), [240]));
+
+const play = (s, ...m) => m.map((x) => s.noteOn(x));
+await test('waits for the right note', () => {
+  const s = new Session(tune, { hands: 'R' });
+  s.playing = true;
+  for (let i = 0; i < 300; i++) s.tick(0.05);
+  eq([s.index, s.pos], [0, 0], 'held');
+  eq(play(s, 62, 72, 60), ['wrong', 'wrong', 'hit']);
+  eq(s.index, 1);
+  eq(play(s, 60, 64), ['hit', 'hit']);
+  eq(s.index, 2, 'half a chord is not enough');
+  for (let i = 0; i < 50; i++) s.tick(0.05);
+  play(s, 67);
+  eq(s.index, 2, 'chord notes too far apart');
+  play(s, 64);
+  eq(s.index, 3);
+  let end = 0;
+  s.addEventListener('finish', () => end++);
+  play(s, 72);
+  eq([end, s.result.accuracy, s.result.trouble], [1, 75, [0]]);
+});
+
+await test('section loops and hands are respected', () => {
+  eq(stepsFor(tune, 'L').map((s) => s.midis), [[48], [43]]);
+  const s = new Session(tune, { hands: 'L', from: 1, to: 1, loop: true });
+  s.playing = true;
+  play(s, 43);
+  eq([s.index, s.playing], [0, true]);
+});
+
+await test('reads MIDI', async () => {
+  const trk = (d) => [0x4d, 0x54, 0x72, 0x6b, 0, 0, 0, d.length, ...d];
+  const eot = [0, 0xff, 0x2f, 0];
+  const mid = new Uint8Array([
+    0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, 3, 0, 96,
+    ...trk([0, 0xff, 0x51, 3, 0x07, 0xa1, 0x20, 0, 0xff, 0x58, 4, 3, 2, 24, 8, 0, 0xff, 0x59, 2, 0xff, 0, ...eot]),
+    ...trk([0, 0x90, 72, 80, 94, 72, 0, 2, 70, 80, 49, 70, 0, 1, 72, 80, 46, 72, 0, ...eot]),
+    ...trk([0, 0x91, 48, 80, 0x82, 0x20, 0x81, 48, 0, ...eot]),
+  ]);
+  const s = await importFile('my_song.mid', mid.buffer);
+  eq([s.title, s.tempo, s.measures[0].num, s.measures[0].fifths], ['my song', 120, 3, -1]);
+  eq(s.notes.map((n) => [n.midi, n.start, n.dur, n.hand, n.step, n.alter]), [
+    [48, 0, 144, 'L', 'C', 0], [72, 0, 48, 'R', 'C', 0], [70, 48, 24, 'R', 'B', -1], [72, 72, 24, 'R', 'C', 0],
+  ]);
+});
+
+const note = (p, d, staff, more = '') => `<note>${more.includes('chord') ? '<chord/>' : ''}<pitch><step>${p[0]}</step><octave>${p[1]}</octave></pitch><duration>${d}</duration>${more.includes('tie') ? `<tie type="${more.split('-')[1]}"/>` : ''}<voice>${staff}</voice><staff>${staff}</staff></note>`;
+const xml = `<?xml version="1.0"?><score-partwise><work><work-title>X</work-title></work><part id="P1">
+<measure number="1"><attributes><divisions>2</divisions><key><fifths>2</fifths></key><time><beats>2</beats><beat-type>4</beat-type></time><staves>2</staves></attributes>
+<direction><sound tempo="72"/></direction>${note('C5', 2, 1)}${note('E5', 2, 1)}${note('G5', 2, 1, 'chord')}<backup><duration>4</duration></backup>${note('C3', 4, 2, 'tie-start')}</measure>
+<measure number="2"><barline location="left"><ending number="1" type="start"/></barline>${note('D5', 4, 1)}<backup><duration>4</duration></backup>${note('C3', 4, 2, 'tie-stop')}<barline location="right"><ending number="1" type="stop"/><repeat direction="backward"/></barline></measure>
+<measure number="3"><barline location="left"><ending number="2" type="start"/></barline>${note('B4', 4, 1)}<barline location="right"><ending number="2" type="stop"/></barline></measure>
+</part></score-partwise>`;
+const checkXml = (s) => {
+  eq([s.title, s.tempo, s.measures.length, s.measures[0].fifths], ['X', 72, 4, 2]);
+  eq(s.notes.filter((n) => n.hand === 'R').map((n) => [n.midi, n.start]), [[72, 0], [76, 48], [79, 48], [74, 96], [72, 192], [76, 240], [79, 240], [71, 288]]);
+  eq(s.notes.filter((n) => n.hand === 'L').map((n) => [n.start, n.dur]), [[0, 192], [192, 96]], 'tie');
+};
+await test('reads MusicXML with repeats, endings, chords and ties', async () => checkXml(await importFile('a.musicxml', bytes(xml))));
+
+await test('reads compressed .mxl', async () => {
+  const raw = new TextEncoder().encode(xml), name = new TextEncoder().encode('score.xml');
+  const packed = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
+  const local = new Uint8Array(30), dir = new Uint8Array(46), end = new Uint8Array(22);
+  const L = new DataView(local.buffer), D = new DataView(dir.buffer), E = new DataView(end.buffer);
+  L.setUint32(0, 0x04034b50, true); L.setUint16(8, 8, true); L.setUint16(26, name.length, true);
+  D.setUint32(0, 0x02014b50, true); D.setUint16(10, 8, true); D.setUint32(20, packed.length, true); D.setUint16(28, name.length, true);
+  E.setUint32(0, 0x06054b50, true); E.setUint16(10, 1, true); E.setUint32(16, 30 + name.length + packed.length, true);
+  checkXml(await importFile('a.mxl', await new Blob([local, name, packed, dir, name, end]).arrayBuffer()));
+});
+
+await test('refuses other files with a clear message', async () => {
+  let msg = '';
+  await importFile('x.pdf', bytes('%PDF-1.4')).catch((e) => (msg = e.message));
+  if (!msg.includes('.mid')) throw new Error('message was: ' + msg);
+});
+
+// A plain synthetic piano: decaying overtones
+function tone(midis, sr, seconds, buf, at) {
+  for (const m of midis) {
+    const f = 440 * 2 ** ((m - 69) / 12);
+    for (let i = 0; i < seconds * sr; i++) {
+      const t = i / sr;
+      let v = 0;
+      for (let h = 1; h <= 8 && h * f < 9000; h++) v += Math.sin(2 * Math.PI * f * h * t) * Math.exp(-0.6 * (h - 1) - t * (1.5 + h * 0.4));
+      buf[at * sr + i] += v * 0.08 * Math.min(1, t * 300) * Math.min(1, (seconds - t) * 30);
+    }
+  }
+}
+for (const sr of [44100, 48000]) {
+  await test(`hears notes and chords once each at ${sr} Hz, and nothing in silence`, () => {
+    const seq = [[60], [60], [64], [67], [48, 64, 67], [72], [43]];
+    const buf = new Float32Array(sr * 9);
+    for (let i = 0; i < buf.length; i++) buf[i] = (Math.random() - 0.5) * 0.0006;
+    seq.forEach((s, i) => tone(s, sr, 0.9, buf, i + 1));
+    const d = new Detector(sr), heard = seq.map(() => []);
+    for (let p = 0; p + 1024 <= buf.length; p += 1024) {
+      const slot = Math.floor(p / sr) - 1;
+      d.expected = new Set(seq[slot] ?? []);
+      for (const n of d.process(buf.subarray(p, p + 1024))) {
+        if (!heard[slot]) throw new Error('heard a note in silence');
+        heard[slot].push(n.midi);
+      }
+    }
+    eq(heard.map((h) => h.sort()), seq);
+  });
+}
+
+const failed = out.filter((x) => !x).length;
+document.title = failed ? `${failed} FAILED` : 'All passed';
+document.body.append(Object.assign(document.createElement('h2'), { textContent: document.title }));
+window.testsDone = document.body.innerText;
+if (parent !== window) parent.postMessage(window.testsDone, '*');
+</script>

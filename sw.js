@@ -1,0 +1,37 @@
+// Makes the app work offline. Online, it always tries for the newest version first,
+// so an update on the web page reaches the phone without reinstalling.
+const CACHE = 'fermata-1';
+const FILES = [
+  './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'fonts/Bravura.woff2',
+  'js/app.js', 'js/audio.js', 'js/detector.js', 'js/engine.js', 'js/falling.js', 'js/importers.js',
+  'js/library.js', 'js/model.js', 'js/sheet.js', 'js/store.js', 'js/worklet.js',
+  'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
+];
+
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', (e) => {
+  e.waitUntil((async () => {
+    for (const k of await caches.keys()) if (k.startsWith('fermata-') && k !== CACHE) await caches.delete(k);
+    await self.clients.claim();
+  })());
+});
+
+self.addEventListener('fetch', (e) => {
+  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
+  e.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    const saved = await cache.match(e.request, { ignoreSearch: true });
+    if (saved && /\.(woff2|png)$/.test(new URL(e.request.url).pathname)) return saved;
+    const fresh = fetch(e.request).then((r) => {
+      if (r.ok) cache.put(e.request, r.clone());
+      return r;
+    });
+    if (!saved) return fresh;
+    e.waitUntil(fresh.catch(() => {}));
+    const slow = new Promise((ok) => setTimeout(() => ok(saved), 2000));
+    return Promise.race([fresh.then((r) => (r.ok ? r : saved)).catch(() => saved), slow]);
+  })());
+});
