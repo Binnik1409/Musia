@@ -5,7 +5,7 @@
 <h1>Musia tests</h1>
 <script type="module">
 import { library } from '../js/library.js';
-import { importFile } from '../js/importers.js';
+import { importFile, isPdf } from '../js/importers.js';
 import { buildScore, chosenNotes, spell, stepsFor } from '../js/model.js';
 import { Session } from '../js/engine.js';
 import { Detector } from '../js/detector.js';
@@ -146,6 +146,7 @@ await test('refuses other files with a clear message', async () => {
   let msg = '';
   await importFile('x.pdf', bytes('%PDF-1.4')).catch((e) => (msg = e.message));
   if (!msg.includes('PDF')) throw new Error('message was: ' + msg);
+  if (!isPdf(bytes('%PDF-1.4')) || isPdf(bytes('')) || isPdf(bytes('MThd'))) throw new Error('PDF files not recognised');
   await importFile('x.txt', bytes('hello')).catch((e) => (msg = e.message));
   if (!msg.includes('.mid')) throw new Error('message was: ' + msg);
 });

@@ -467,10 +467,10 @@ export class SheetView {
     ctx.fillStyle = theme.staff;
     ctx.fillRect(right - (isLast ? 0.9 : 0.16), top, 0.16, bot - top);
     if (isLast) { ctx.fillStyle = theme.ink; ctx.fillRect(right - 0.5, top, 0.5, bot - top); }
-    if (b.index % 2 === 0 || this.mode === 'page') {
-      ctx.fillStyle = theme.faint;
+    if (b.index % 2 === 0 || this.mode === 'page' || b.doubt) {
+      ctx.fillStyle = b.doubt ? theme.wrong : theme.faint;
       ctx.font = '1.25px system-ui, sans-serif';
-      if (b.index) ctx.fillText(b.index + 1, ox + p.x + 0.1, top - 0.7);
+      if (b.index || b.doubt) ctx.fillText(b.index + 1 + (b.doubt ? ' ?' : ''), ox + p.x + 0.1, top - 0.7);
     }
     ctx.fillStyle = theme.ink;
     let hx = ox + p.x + 0.7;

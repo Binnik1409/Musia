@@ -37,11 +37,18 @@ Drag the music to look around. It goes back to your place after a moment, unless
 - Open **My keyboard** and tune Musia to your piano. It shows you which keys to press and learns the sound, the pitch, how loud you play and how your chords come through. If your keyboard has several piano sounds, tune each one and choose the one you are playing.
 - If a chord isn't accepted, play it again; all its notes must be heard within two seconds. **Skip note** gets you past anything that won't register.
 
+## Connect the keyboard with a cable
+
+On a computer with Chrome or Edge, plug the keyboard in with a USB cable and choose **My keyboard → Connect with a USB cable**. Musia then gets every key exactly and doesn't need the microphone. iPhones don't allow this for web apps.
+
 ## Add your own music
 
 **Learn the chords by listening** makes a practice from a recording: play the song near the phone, or choose a sound file. Musia finds the beat and the major and minor chords. It doesn't write down the melody, and real songs won't come out perfectly.
 
-**Music → Add music file** takes `.mid`, `.musicxml`, `.xml` and `.mxl`. MusicXML gives the best sheet music, because MIDI files don't contain note spelling or fingering, and sometimes not which hand plays what.
+**Upload a PDF or music file** takes `.pdf`, `.mid`, `.musicxml`, `.xml` and `.mxl`.
+
+- **PDF:** Musia reads the notes from sheet music that was made on a computer. Bars it is unsure about are marked with “?”, and the original stays available under *PDF*. It doesn't understand everything: grace notes, ornaments, octave signs and first and second endings are left out or played as written. Scans and photos have no notes to read, so they can only be shown.
+- **MusicXML** gives the best result. MIDI files don't contain note spelling or fingering, and sometimes not which hand plays what.
 
 ## For developers
 
@@ -57,5 +64,7 @@ Plain HTML, CSS and JavaScript with no build step.
 - New files must be added to the list in `sw.js` to work offline
 
 The online scores come from the [MuseTrainer library](https://github.com/musetrainer/library) and from selections of [PDMX](https://zenodo.org/records/15571083) (Long, Novack, Berg-Kirkpatrick and McAuley, CC BY 4.0) in [pd-score-corpus](https://github.com/GCraftsman/pd-score-corpus) and [magic-music-notes](https://github.com/owoswsoffical-debug/magic-music-notes). Only music by composers who died long ago and traditional songs is listed.
+
+PDF files are opened with [PDF.js](https://github.com/mozilla/pdf.js) 4.10.38 by Mozilla, under the Apache License 2.0 (`lib/pdfjs/LICENSE`). The notes are read by our own code: `js/pdf-shapes.js` lists the shapes on a page, and `js/pdf-notes.js` makes music of them.
 
 The music font is [Bravura](https://github.com/steinbergmedia/bravura) by Steinberg, under the SIL Open Font License (`fonts/OFL.txt`).

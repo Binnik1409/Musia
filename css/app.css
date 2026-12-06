@@ -106,9 +106,9 @@ h2 + .cards { margin-top: 0; }
 .card .name { min-width: 0; display: grid; gap: 3px; }
 .card .name b { font-size: 22px; line-height: 1.2; font-weight: 750; letter-spacing: -.015em; overflow-wrap: anywhere; }
 .card small { font-size: 16px; color: var(--soft); }
-.views { display: flex; align-items: center; gap: 4px; margin-top: 4px; font-size: 13px; font-weight: 600; color: var(--soft); }
+.views span { display: flex; align-items: center; gap: 4px; }
+.views { display: flex; align-items: center; gap: 12px; margin-top: 4px; font-size: 13px; font-weight: 600; color: var(--soft); }
 #library .views svg { width: 16px; height: 16px; }
-.views svg + svg, .views svg:nth-of-type(2) { margin-left: 8px; }
 .card .best { flex: none; display: grid; justify-items: end; color: var(--soft); font-size: 13px; font-weight: 600; }
 .card .best b { color: var(--ink); font-size: 20px; line-height: 1.1; font-weight: 800; font-variant-numeric: tabular-nums; }
 .week { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; color: var(--soft); font-size: 15px; }
@@ -160,7 +160,11 @@ a.second { display: inline-flex; align-items: center; color: inherit; text-decor
 #holding { position: absolute; width: 92px; height: 92px; margin: -46px; border-radius: 50%; border: 5px solid var(--ok); pointer-events: none; animation: holding .55s ease-in both; }
 @keyframes holding { from { opacity: 0; transform: scale(1.5); } 30% { opacity: .25; } to { opacity: 1; transform: scale(.8); } }
 #stage canvas { display: block; width: 100%; min-height: 0; flex: 1 1 0; touch-action: none; }
-#stage[data-view=sheet] #bars, #stage[data-view=bars] #sheet { display: none; }
+#stage[data-view=sheet] #bars, #stage[data-view=bars] #sheet, #stage[data-view=paper] canvas[id], #stage:not([data-view=paper]) #paper { display: none; }
+.pages { flex: 1; min-height: 0; overflow: auto; background: var(--sunk); padding: 8px; display: grid; gap: 8px; align-content: start; justify-items: center; -webkit-overflow-scrolling: touch; }
+.pages canvas, #stage .pages canvas { display: block; width: 100%; max-width: 1100px; height: auto; touch-action: pan-y pinch-zoom; background: #fff; }
+#reader { position: fixed; inset: 0; display: flex; flex-direction: column; padding-top: env(safe-area-inset-top); background: var(--lacquer); }
+#reader .controls { display: grid; grid-template-columns: 1fr; }
 #stage[data-view=split] #sheet { flex: 0 0 43%; }
 .controls {
   background: var(--lacquer); color: var(--on-lacquer);
@@ -263,6 +267,8 @@ a.main { display: flex; align-items: center; }
 #teach-steps i { flex: 1; height: 8px; border-radius: 4px; background: var(--sunk); }
 #teach-steps .done { background: var(--ok); }
 #teach-steps .now { background: var(--right-hand); }
+.cable { margin-top: 14px; }
+.cable .second { width: 100%; }
 #sound-name, #song-name { min-height: 48px; padding: 0 12px; border: 2px solid var(--ink); border-radius: 10px; background: var(--paper); font-size: 17px; width: 100%; }
 
 #toast { position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 106px); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 36px); padding: 11px 16px; border-radius: 12px; background: var(--ink); color: var(--ground); font-size: 15px; z-index: 5; }
@@ -276,6 +282,10 @@ a.main { display: flex; align-items: center; }
   #teach-text { min-height: 0; }
 }
 
+/* One button more, for songs with a PDF */
+@media (max-width: 480px) {
+  .switches.more .seg button { padding: 0 5px; font-size: 13px; }
+}
 /* The smallest phones */
 @media (max-width: 350px) {
   .switches .seg button { padding: 0 5px; font-size: 13px; }

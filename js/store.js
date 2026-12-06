@@ -45,16 +45,19 @@ export function practiceSummary() {
 
 // Imported music goes in IndexedDB, which has room for large pieces
 const db = () => new Promise((ok, no) => {
-  const r = indexedDB.open('fermata', 1);
-  r.onupgradeneeded = () => r.result.createObjectStore('scores', { keyPath: 'id' });
+  const r = indexedDB.open('fermata', 2);
+  r.onupgradeneeded = () => {
+    // PDF files are kept apart, so that the list of songs stays quick to load
+    for (const name of ['scores', 'papers']) if (!r.result.objectStoreNames.contains(name)) r.result.createObjectStore(name, { keyPath: 'id' });
+  };
   r.onsuccess = () => ok(r.result);
   r.onerror = () => no(r.error);
 });
-const run = async (mode, fn) => {
+const run = async (mode, fn, name = 'scores') => {
   const d = await db();
   return new Promise((ok, no) => {
-    const tx = d.transaction('scores', mode);
-    const req = fn(tx.objectStore('scores'));
+    const tx = d.transaction(name, mode);
+    const req = fn(tx.objectStore(name));
     tx.oncomplete = () => { d.close(); ok(req.result); };
     tx.onerror = tx.onabort = () => { d.close(); no(tx.error); };
   });
@@ -67,5 +70,9 @@ export const saveScore = async (score, id = 'my-' + Date.now().toString(36) + Ma
 };
 export const deleteScore = async (id) => {
   await run('readwrite', (s) => s.delete(id));
+  await run('readwrite', (s) => s.delete(id), 'papers');
   forget(id);
 };
+/** The PDF a song was read from. */
+export const savePaper = (id, data) => run('readwrite', (s) => s.put({ id, data }), 'papers');
+export const paperOf = async (id) => (await run('readonly', (s) => s.get(id), 'papers'))?.data;

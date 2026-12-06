@@ -53,7 +53,7 @@
   </header>
   <div class="switches">
     <div class="seg" data-opt="view" role="group" aria-label="What to see">
-      <button data-v="sheet">Sheet</button><button data-v="split">Both</button><button data-v="bars">Bars</button>
+      <button data-v="sheet">Sheet</button><button data-v="split">Both</button><button data-v="bars">Bars</button><button data-v="paper" hidden>PDF</button>
     </div>
     <div class="seg" data-opt="hands" role="group" aria-label="Hands">
       <button data-v="L" aria-label="Left hand"><i class="dot l"></i>Left</button><button data-v="RL" aria-label="Both hands"><i class="dot l"></i><i class="dot r"></i>Both</button><button data-v="R" aria-label="Right hand"><i class="dot r"></i>Right</button>
@@ -66,6 +66,7 @@
   <div id="stage">
     <canvas id="sheet" aria-label="Sheet music. Drag to look around. Press and hold a note to carry on from there."></canvas>
     <canvas id="bars" aria-label="Falling notes and keyboard. Drag to look around. Press and hold a note to carry on from there."></canvas>
+    <div id="paper" class="pages"></div>
     <i id="holding" hidden></i>
   </div>
   <footer class="controls">
@@ -75,6 +76,21 @@
     <button id="skip" class="side">Skip note</button>
   </footer>
 </main>
+
+<main id="reader" class="screen" hidden>
+  <header class="bar-top">
+    <button id="reader-back" class="icon" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <div class="now"><h2 id="reader-title"></h2><p>PDF only</p></div>
+  </header>
+  <div id="reader-pages" class="pages"></div>
+  <footer class="controls"><button id="reader-remove" class="side">Delete from this device</button></footer>
+</main>
+
+<dialog id="reading" aria-labelledby="reading-title">
+  <h3 id="reading-title">Reading the notes</h3>
+  <p id="reading-text" class="help" aria-live="polite"></p>
+  <div class="wide-meter"><i id="reading-meter"></i></div>
+</dialog>
 
 <dialog id="options">
   <form method="dialog"><button class="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></form>
@@ -106,6 +122,7 @@
   <p class="help">Which piano are you playing?</p>
   <div id="sounds" role="radiogroup" aria-label="Piano"></div>
   <button id="teach-open" class="second">Add another piano</button>
+  <div class="cable"><p class="cable-text help"></p><button class="cable-go second">Connect with a USB cable</button></div>
   <h4>Check what Musia hears</h4>
   <p class="help">Play a few single notes. Their names should show up here.</p>
   <p id="mic-note">–</p>
@@ -129,6 +146,7 @@
   <label id="teach-name" class="choice"><span>Name of this piano</span><input id="sound-name" maxlength="30" autocomplete="off" placeholder="For example Grand piano"></label>
   <button id="teach-go" class="main"></button>
   <button id="teach-skip" class="quiet"></button>
+  <div class="cable"><p class="cable-text help"></p><button class="cable-go second">Connect with a USB cable</button></div>
 </dialog>
 
 <dialog id="hear" aria-labelledby="hear-title">

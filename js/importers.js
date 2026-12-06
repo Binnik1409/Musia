@@ -1,22 +1,24 @@
 // Turn MIDI (.mid) and MusicXML (.musicxml, .xml, .mxl) files into scores.
 import { TPQ, finish, spell, toMidi } from './model.js';
 
+export const isPdf = (buffer) => String.fromCharCode(...new Uint8Array(buffer, 0, Math.min(4, buffer.byteLength))) === '%PDF';
+
 export async function importFile(name, buffer) {
   const bytes = new Uint8Array(buffer);
   const base = name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim() || 'Untitled';
   const tag = String.fromCharCode(...bytes.slice(0, 4));
   let score;
   if (tag === 'MThd') score = parseMidi(bytes);
-  else if (tag === '%PDF') throw new Error('This is a PDF, which only has pictures of the notes. Download the song as MusicXML or MIDI instead.');
+  else if (tag === '%PDF') throw new Error('This is a PDF file.');
   else if (/\.msc[zx]$/i.test(name)) throw new Error('This is a MuseScore file. Export it as MusicXML first.');
-  else if (/\.(mp3|m4a|wav)$/i.test(name)) throw new Error('This is a sound recording. Download the song as MusicXML or MIDI instead.');
+  else if (/\.(mp3|m4a|wav)$/i.test(name)) throw new Error('This is a sound recording. Use a PDF, MusicXML or MIDI file, or learn the chords by listening.');
   else if (tag.startsWith('PK')) score = parseMusicXml(await readMxl(bytes));
   else {
     const utf16 = (bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff);
     const enc = utf16 ? (bytes[0] === 0xff ? 'utf-16le' : 'utf-16be') : 'utf-8';
     const text = new TextDecoder(enc).decode(bytes);
     if (!/<score-(partwise|timewise)/.test(text)) {
-      throw new Error('This isn’t a MIDI or MusicXML file. Look for a file ending in .mid, .musicxml or .mxl.');
+      throw new Error('This isn’t a PDF, MIDI or MusicXML file. Look for a file ending in .pdf, .mid, .musicxml or .mxl.');
     }
     score = parseMusicXml(text);
   }
@@ -251,13 +253,17 @@ export function parseMusicXml(text) {
       if (pi === 0) Object.assign(bar, { num: beats, den: beatType, fifths });
     });
   });
-  score.tempo ||= 90;
+  return fromBars(score, bars);
+}
 
+/** Put written bars into playing order and join tied notes. Also used for PDF files. */
+export function fromBars(score, bars) {
+  score.tempo ||= 90;
   let t = 0;
   const open = new Map();
   for (const bar of playOrder(bars)) {
     const len = bar.len || (bar.num * 4 * TPQ) / bar.den;
-    score.measures.push({ start: t, len, num: bar.num, den: bar.den, fifths: bar.fifths });
+    score.measures.push({ start: t, len, num: bar.num, den: bar.den, fifths: bar.fifths, ...(bar.doubt && { doubt: true }) });
     for (const src of [...bar.notes].sort((a, b) => a.start - b.start)) {
       const { tieStart, tieStop, ...n } = src;
       n.start += t;

@@ -1,6 +1,7 @@
 // Screens and controls. The music logic lives in engine.js, listening in audio.js/detector.js.
 import { library, LEVELS } from './library.js';
-import { importFile } from './importers.js';
+import { fromBars, importFile, isPdf } from './importers.js';
+import { Cable } from './midi.js';
 import { chosenNotes, measureAt, midiName } from './model.js';
 import { Session } from './engine.js';
 import { Mic, Synth } from './audio.js';
@@ -12,7 +13,7 @@ import { SheetView } from './sheet.js';
 import { FallingView } from './falling.js';
 import { Scroller } from './scroll.js';
 import {
-  addPractice, currentSound, deleteScore, forget, importedScores, practiceSummary, practised, progressFor, saveScore, saveSettings, saveVisit, settings, updateProgress,
+  addPractice, currentSound, deleteScore, forget, importedScores, paperOf, practiceSummary, practised, progressFor, savePaper, saveScore, saveSettings, saveVisit, settings, updateProgress,
 } from './store.js';
 
 const $ = (id) => document.getElementById(id);
@@ -56,7 +57,7 @@ const el = (tag, className = '', text = '') => Object.assign(document.createElem
 async function loadMine() {
   try {
     mine = (await importedScores()).sort((a, b) => b.added - a.added).map(({ id, score }) => ({
-      id, title: score.title, composer: score.composer, kind: id.startsWith('web-') ? 'saved' : 'mine', load: () => score,
+      id, title: score.title, composer: score.composer, kind: id.startsWith('web-') ? 'saved' : 'mine', paper: score.paper, load: score.measures ? () => score : null,
     }));
   } catch {
     mine = [];
@@ -176,14 +177,14 @@ function addOwn(title, wanted = '') {
   const box = el('div', 'add');
   box.append(el('h2', '', title));
   box.append(el('p', '', wanted ? `The search covers older music that is free to share.${FEATURES.musescore ? ' MuseScore has most modern songs.' : ' For newer songs, let Musia learn the chords from a recording, or add a file you have.'}`
-    : 'Musia opens MusicXML (.musicxml, .mxl) and MIDI (.mid) files. They stay on this phone.'));
+    : 'Musia reads sheet music from PDF files. MusicXML (.musicxml, .mxl) and MIDI (.mid) files work too. Your files stay on this device.'));
   const row = el('div', 'buttons');
   if (FEATURES.musescore) {
     const find = el('button', wanted ? 'main' : 'second', wanted ? `Find “${wanted}” on MuseScore` : 'Find on MuseScore');
     find.onclick = () => openFetch(wanted);
     row.append(find);
   }
-  const pick = el('button', 'second', 'Add music file');
+  const pick = el('button', 'second', 'Upload a PDF or music file');
   pick.onclick = () => { wantedSong = ''; $('file').click(); };
   const ear = el('button', 'second', 'Learn the chords by listening');
   ear.onclick = () => openHear(wanted);
@@ -242,10 +243,21 @@ function listPractices() {
   for (const g of GROUPS) if (!filter.practices || filter.practices === g) section(g, library.filter((p) => p.group === g));
 }
 
-/** Shows that a song has both sheet music and bars. */
-function viewsOf() {
+const ICONS = {
+  Sheet: '<path d="M3 6h18M3 10h18M3 14h18M3 18h18"/><ellipse cx="9" cy="16" rx="3" ry="2.2" fill="currentColor"/><path d="M12 16V5"/>',
+  Bars: '<path d="M6 4v8M12 9v10M18 3v7" stroke-width="5"/>',
+  PDF: '<path d="M6 3h8l5 5v13H6zM14 3v5h5"/>',
+};
+/** Shows in which ways a song can be seen. */
+function viewsOf(it) {
   const t = el('span', 'views');
-  t.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 10h18M3 14h18M3 18h18"/><ellipse cx="9" cy="16" rx="3" ry="2.2" fill="currentColor"/><path d="M12 16V5"/></svg>Sheet<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4v8M12 9v10M18 3v7" stroke-width="5"/></svg>Bars';
+  const only = it.paper && !it.load && it.kind !== 'online';
+  for (const name of only ? ['PDF'] : it.paper ? ['Sheet', 'Bars', 'PDF'] : ['Sheet', 'Bars']) {
+    const s = el('span');
+    s.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
+    s.append(only ? 'PDF only' : name);
+    t.append(s);
+  }
   return t;
 }
 
@@ -254,7 +266,7 @@ function songCard(it) {
   const name = el('span', 'name');
   name.append(el('b', '', it.title));
   if (it.composer) name.append(el('small', '', it.composer));
-  name.append(viewsOf());
+  name.append(viewsOf(it));
   b.append(name);
   const { best } = progressFor(it.id);
   if (best !== undefined) {
@@ -262,7 +274,7 @@ function songCard(it) {
     box.append(el('b', '', `${best}%`));
     b.append(box);
   }
-  b.onclick = () => (it.load ? openPiece(it) : openOnline(it, b));
+  b.onclick = () => (it.load ? openPiece(it) : it.paper ? openReader(it) : openOnline(it, b));
   return b;
 }
 
@@ -328,7 +340,9 @@ $('file').onchange = async (e) => {
   const ids = [];
   for (const f of files) {
     try {
-      const score = await importFile(f.name, await f.arrayBuffer());
+      const data = await f.arrayBuffer();
+      if (isPdf(data)) { ids.push(await addPdf(f.name, data)); continue; }
+      const score = await importFile(f.name, data);
       // Downloads are sometimes called just "score", so fall back on what was searched for
       if (wantedSong && /^(untitled|score|download|title)?( ?\(?\d+\)?)?$/i.test(score.title)) score.title = wantedSong;
       ids.push(await saveScore(score));
@@ -341,10 +355,90 @@ $('file').onchange = async (e) => {
   query = $('search').value = '';
   filter.music = '';
   if ($('fetch').open) $('fetch').close();
-  if (ids.length === 1) return openPiece(itemFor(ids[0]));
+  if (ids.length === 1) { const it = itemFor(ids[0]); return it.load ? openPiece(it) : openReader(it); }
   openTab('music');
   toast(`Added ${ids.length} songs`);
 };
+
+// ---------- PDF files ----------
+
+/** Read the notes from a PDF and keep both. A scan has no notes to read, and is kept as it is. */
+async function addPdf(name, data) {
+  $('reading-text').textContent = name;
+  $('reading-meter').style.transform = 'scaleX(0)';
+  $('reading').showModal();
+  try {
+    const { openPdf } = await import('./pdf-shapes.js'), { readNotes } = await import('./pdf-notes.js');
+    let pdf;
+    try { pdf = await openPdf(data); } catch (e) {
+      throw new Error(e.name === 'PasswordException' ? 'This PDF is locked with a password.' : navigator.onLine ? 'This PDF is damaged and can’t be opened.' : 'Go online once, so that Musia can get its PDF reader.');
+    }
+    const file = name.replace(/\.pdf$/i, '').replace(/_+/g, ' ').trim(), own = pdf.title.trim();
+    const title = own.length > 2 && !/untitled|\.\w{3,4}$|microsoft|^score$|^\d+$/i.test(own) ? own : file || 'Untitled';
+    let found = null;
+    try { found = await readNotes(pdf, (done) => ($('reading-meter').style.transform = `scaleX(${done})`)); } catch (e) { console.warn('Reading the PDF failed', e); }
+    pdf.close();
+    const score = found ? fromBars({ title, composer: '', tempo: found.tempo, notes: [], measures: [], paper: true }, found.bars) : { title, composer: '', paper: true };
+    const id = await saveScore(score);
+    await savePaper(id, data);
+    if (found) {
+      const n = found.doubtful.length;
+      toast(`Read ${found.bars.length} bars.${n ? ` Musia is unsure about ${n} of them, marked with “?”.` : ''} Compare with the PDF at the top if something sounds wrong.`, 8000);
+    } else toast('This PDF is a scan or picture, so Musia can show it but not listen along.', 8000);
+    return id;
+  } finally {
+    $('reading').close();
+  }
+}
+$('reading').addEventListener('cancel', (e) => e.preventDefault());
+
+let pagesOf = null; // { id, box } whose pages are on the screen
+async function showPages(box, id) {
+  if (pagesOf?.id === id && pagesOf.box === box) return;
+  pagesOf = { id, box };
+  const mine = pagesOf;
+  box.replaceChildren(el('p', 'note', 'Opening…'));
+  box.scrollTop = 0;
+  try {
+    const data = await paperOf(id);
+    if (!data) throw new Error('missing');
+    const { openPdf } = await import('./pdf-shapes.js'), pdf = await openPdf(data);
+    if (pagesOf !== mine) return pdf.close();
+    box.replaceChildren();
+    for (let n = 1; n <= pdf.pages && pagesOf === mine; n++) {
+      const c = el('canvas');
+      c.setAttribute('role', 'img');
+      c.setAttribute('aria-label', `Page ${n} of ${pdf.pages}`);
+      box.append(c);
+      // Phones have little memory for pictures, so very long files get fewer dots
+      await pdf.draw(n, c, Math.min(box.clientWidth || 800, 1100) * Math.min(pdf.pages > 12 ? 1.5 : 2, devicePixelRatio || 1));
+    }
+    pdf.close();
+  } catch {
+    if (pagesOf === mine) { box.replaceChildren(el('p', 'note', 'The PDF couldn’t be shown.')); pagesOf = null; }
+  }
+}
+function dropPages() {
+  pagesOf = null;
+  $('paper').replaceChildren();
+  $('reader-pages').replaceChildren();
+}
+
+function openReader(it) {
+  $('library').hidden = true;
+  $('reader').hidden = false;
+  $('reader-title').textContent = it.title;
+  updateProgress(it.id, { last: Date.now() });
+  showPages($('reader-pages'), it.id);
+  const close = () => { $('reader').hidden = true; dropPages(); showLibrary(); };
+  $('reader-back').onclick = close;
+  $('reader-remove').onclick = async () => {
+    if (!confirm(`Delete “${it.title}” from this device? This can’t be undone.`)) return;
+    await deleteScore(it.id);
+    await loadMine();
+    close();
+  };
+}
 
 // ---------- Chords by listening ----------
 
@@ -470,6 +564,30 @@ const mic = new Mic({
   onLost: () => { if (mode === 'practise') pause('The microphone was interrupted. Tap Continue to go on.'); },
 });
 
+// A keyboard on a USB cable tells us exactly which keys are pressed, so no microphone is needed
+const cable = new Cable({
+  onNote: (midi) => {
+    if ($('mic').open) showHeard(midi);
+    else if (mode === 'practise') { play(midi, false); redraw(); }
+  },
+  onChange: () => {
+    showCable();
+    if (cable.on) { if (mode === 'practise' && mic.on) { mic.stop(); sayState(); updateControls(); } } else if (mode === 'practise' && !mic.on) pause('The keyboard was unplugged. Tap Continue to go on.');
+  },
+});
+function showCable() {
+  for (const box of document.querySelectorAll('.cable')) {
+    box.hidden = !Cable.supported || (box.parentElement.id === 'teach' && !!lesson);
+    box.querySelector('.cable-text').textContent = cable.on ? `Connected by cable: ${cable.name}. Musia gets every key exactly, so you don’t need to tune it.`
+      : cable.asked ? 'No keyboard found. Switch it on, plug the cable into this computer, and it appears here by itself.' : 'On a computer you can also plug the keyboard in with a USB cable. Then Musia doesn’t need to listen.';
+    box.querySelector('.cable-go').hidden = cable.on || cable.asked;
+  }
+}
+for (const b of document.querySelectorAll('.cable-go')) b.onclick = async () => {
+  if (!await cable.connect()) toast('The browser didn’t allow it. Allow MIDI devices for this page in the browser’s settings, then try again.', 6000);
+  showCable();
+};
+
 let item, score, session, opts;
 let chosen = new Set(); // the notes being practised
 let visit; // this sitting's line in the history
@@ -589,6 +707,8 @@ async function openPiece(it, { sc = it.load(), fromStart = false } = {}) {
   newSession();
   const bar = fromStart ? 0 : resumeBar(it, sc);
   if (bar) session.seekBar(bar);
+  for (const b of viewButtons) if (b.dataset.v === 'paper') b.hidden = !it.paper;
+  document.querySelector('.switches').classList.toggle('more', !!it.paper);
   setView(settings.view);
   updateControls();
   say('');
@@ -629,7 +749,7 @@ function expectNext() {
 
 /** The line under the music, when there is nothing special to say. */
 function sayState() {
-  say(mode === 'listen' ? 'Playing it for you' : mode !== 'practise' ? '' : mic.on ? 'Listening' : 'Tap the keys on the screen');
+  say(mode === 'listen' ? 'Playing it for you' : mode !== 'practise' ? '' : cable.on ? `Play on your ${cable.name}` : mic.on ? 'Listening' : 'Tap the keys on the screen');
 }
 
 function play(midi, fromMic) {
@@ -650,7 +770,7 @@ async function startPractice() {
   if (session.done) { newSession(); }
   $('start').disabled = true;
   try {
-    await mic.start(currentSound());
+    if (!cable.on) await mic.start(currentSound());
   } catch (e) {
     const blocked = e.name === 'NotAllowedError';
     toast(blocked
@@ -728,6 +848,7 @@ $('leave').onclick = () => { $('finish').close(); leave(); };
 
 function leave() {
   pause();
+  dropPages();
   if (visit.acc !== null) tab = 'sessions'; // something was played, so it is at the top there
   showLibrary();
   scrollTo(0, 0);
@@ -797,8 +918,9 @@ function updateControls() {
 const viewButtons = document.querySelectorAll('[data-opt=view] button');
 function setView(v) {
   if (looking()) { stopLook(); sayState(); }
-  settings.view = v;
-  saveSettings();
+  // The PDF is only for a look: the next song opens in the usual view
+  if (v === 'paper') showPages($('paper'), item.id);
+  else { settings.view = v; saveSettings(); }
   $('stage').dataset.view = v;
   for (const b of viewButtons) b.setAttribute('aria-pressed', b.dataset.v === v);
   sizeViews();
@@ -927,6 +1049,7 @@ function showSounds() {
     b.onclick = () => { settings.sound = id; saveSettings(); showSounds(); useSound(); };
     return b;
   }));
+  showCable();
   $('sens').value = currentSound().sensitivity;
   $('retune').hidden = $('sound-remove').hidden = !settings.sound;
 }
@@ -942,13 +1065,14 @@ async function openKeyboard() {
   $('mic').showModal();
   $('mic').scrollTop = 0;
   try {
+    if (cable.on) return;
     await mic.start(currentSound());
     mic.expect([]);
   } catch (e) {
     $('mic-help').textContent = micProblem(e);
   }
 }
-$('mic-open').onclick = () => (settings.sounds.length ? openKeyboard() : openLesson());
+$('mic-open').onclick = () => (settings.sounds.length || cable.on ? openKeyboard() : openLesson());
 $('mic').addEventListener('close', () => mic.stop());
 $('sens').oninput = (e) => { currentSound().sensitivity = +e.target.value; saveSettings(); mic.detector?.setSensitivity(+e.target.value); };
 $('sound-remove').onclick = () => {
@@ -1003,6 +1127,7 @@ function showLesson(problem = '') {
   const state = lesson?.state ?? 'intro';
   const playing = ['play', 'hold', 'release'].includes(state);
   const learned = state === 'done' ? lesson.result() : null;
+  showCable();
   $('teach-lesson').hidden = !playing;
   $('teach-skip').hidden = state !== 'play';
   $('teach-name').hidden = !learned;
@@ -1185,6 +1310,7 @@ applyLabels();
 setView(settings.view);
 showLibrary();
 loadMine().then(() => { if ($('practice').hidden && mine.length) showList(); });
+cable.reconnect();
 // The app was closed while the player was getting a song from MuseScore
 if (settings.fetching && FEATURES.musescore) {
   const { wanted, t } = settings.fetching;
