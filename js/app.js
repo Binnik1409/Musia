@@ -173,16 +173,44 @@ function listMusic() {
 function addOwn(title, wanted = '') {
   const box = el('div', 'add');
   box.append(el('h2', '', title));
-  if (wanted) box.append(el('p', '', 'The search covers older music that is free to share. Newer songs are under copyright, but you can add one yourself if you have it as a file.'));
-  box.append(el('p', '', 'Musia opens MIDI (.mid) and MusicXML (.musicxml, .mxl) files. They stay on this phone.'));
+  box.append(el('p', '', wanted ? 'Musia’s own search covers older music that is free to share. MuseScore has most modern songs.'
+    : 'Musia opens MusicXML (.musicxml, .mxl) and MIDI (.mid) files. They stay on this phone.'));
   const row = el('div', 'buttons');
+  const find = el('button', wanted ? 'main' : 'second', wanted ? `Find “${wanted}” on MuseScore` : 'Find on MuseScore');
+  find.onclick = () => openFetch(wanted);
   const pick = el('button', 'second', 'Add music file');
-  pick.onclick = () => $('file').click();
-  row.append(pick);
-  if (wanted) row.append(Object.assign(el('a', 'second', 'Look on MuseScore'), { href: 'https://musescore.com/sheetmusic?text=' + encodeURIComponent(wanted), target: '_blank', rel: 'noopener' }));
+  pick.onclick = () => { wantedSong = ''; $('file').click(); };
+  row.append(find, pick);
   box.append(row);
   $('list').append(box);
 }
+
+// ---------- Songs from MuseScore ----------
+
+// The player downloads the song with their own account. An iPhone can't hand a file
+// straight to a web app, so Musia waits with the next step ready when they come back.
+let wantedSong = ''; // the song that was searched for
+function openFetch(wanted) {
+  wantedSong = wanted;
+  $('fetch-title').textContent = wanted ? `Get “${wanted}” from MuseScore` : 'Get a song from MuseScore';
+  $('fetch-go').href = 'https://musescore.com/sheetmusic' + (wanted ? `?text=${encodeURIComponent(wanted)}` : '');
+  showFetched(false);
+  if (!$('fetch').open) $('fetch').showModal();
+}
+/** Once MuseScore has been opened, adding the file is the main thing to do. */
+function showFetched(been) {
+  $('fetch-go').className = been ? 'second' : 'main';
+  $('fetch-add').className = been ? 'main' : 'second';
+  $('fetch-go').textContent = been ? 'Open MuseScore again' : 'Open MuseScore';
+}
+$('fetch-go').onclick = () => {
+  // iOS may close the app meanwhile, so remember what was going on
+  settings.fetching = { wanted: wantedSong, t: Date.now() };
+  saveSettings();
+  setTimeout(() => showFetched(true), 500);
+};
+$('fetch-add').onclick = () => $('file').click();
+$('fetch').addEventListener('close', () => { delete settings.fetching; saveSettings(); });
 
 /** Fetch an online song and open it. It is kept on the phone once it is practised. */
 let fetching = false;
@@ -207,11 +235,19 @@ function listPractices() {
   for (const g of GROUPS) if (!filter.practices || filter.practices === g) section(g, library.filter((p) => p.group === g));
 }
 
+/** Shows that a song has both sheet music and bars. */
+function viewsOf() {
+  const t = el('span', 'views');
+  t.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 10h18M3 14h18M3 18h18"/><ellipse cx="9" cy="16" rx="3" ry="2.2" fill="currentColor"/><path d="M12 16V5"/></svg>Sheet<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4v8M12 9v10M18 3v7" stroke-width="5"/></svg>Bars';
+  return t;
+}
+
 function songCard(it) {
   const b = el('button', 'card');
   const name = el('span', 'name');
   name.append(el('b', '', it.title));
   if (it.composer) name.append(el('small', '', it.composer));
+  name.append(viewsOf());
   b.append(name);
   const { best } = progressFor(it.id);
   if (best !== undefined) {
@@ -282,20 +318,25 @@ $('search').onkeydown = (e) => { if (e.key === 'Enter') e.target.blur(); };
 $('file').onchange = async (e) => {
   const files = [...e.target.files];
   e.target.value = '';
-  let added = 0;
+  const ids = [];
   for (const f of files) {
     try {
-      await saveScore(await importFile(f.name, await f.arrayBuffer()));
-      added++;
+      const score = await importFile(f.name, await f.arrayBuffer());
+      // Downloads are sometimes called just "score", so fall back on what was searched for
+      if (wantedSong && /^(untitled|score|download|title)?( ?\(?\d+\)?)?$/i.test(score.title)) score.title = wantedSong;
+      ids.push(await saveScore(score));
     } catch (err) {
-      toast(`${f.name}: ${err.message}`, 6000);
+      toast(`${f.name}: ${err.message}`, 7000);
     }
   }
+  if (!ids.length) return;
   await loadMine();
-  if (added) { query = $('search').value = ''; filter.music = ''; }
-  showLibrary();
-  if (added) scrollTo(0, 0);
-  if (added && added === files.length) toast(added === 1 ? `Added “${mine[0].title}”` : `Added ${added} pieces`);
+  query = $('search').value = '';
+  filter.music = '';
+  if ($('fetch').open) $('fetch').close();
+  if (ids.length === 1) return openPiece(itemFor(ids[0]));
+  openTab('music');
+  toast(`Added ${ids.length} songs`);
 };
 
 // ---------- Practice ----------
@@ -1013,4 +1054,9 @@ applyLabels();
 setView(settings.view);
 showLibrary();
 loadMine().then(() => { if ($('practice').hidden && mine.length) showList(); });
+// The app was closed while the player was getting a song from MuseScore
+if (settings.fetching) {
+  const { wanted, t } = settings.fetching;
+  if (Date.now() - t < 36e5) { openTab('music'); openFetch(wanted); showFetched(true); } else delete settings.fetching;
+}
 requestAnimationFrame(frame);

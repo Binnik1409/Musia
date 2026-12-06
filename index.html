@@ -131,6 +131,19 @@
   <button id="teach-skip" class="quiet"></button>
 </dialog>
 
+<dialog id="fetch" aria-labelledby="fetch-title">
+  <form method="dialog"><button class="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></form>
+  <h3 id="fetch-title">Get it from MuseScore</h3>
+  <ol class="steps">
+    <li>Choose a <b>Solo Piano</b> version that isn’t marked “Official”.</li>
+    <li>Tap <b>Download</b> and pick <b>MusicXML</b>. MIDI works too.</li>
+    <li>Come back here and add it. It is at the top of your recent files.</li>
+  </ol>
+  <a id="fetch-go" class="main" target="_blank" rel="noopener">Open MuseScore</a>
+  <button id="fetch-add" class="second">Add the downloaded song</button>
+  <p class="help">You need a MuseScore account, and for most modern songs their paid plan. “Official” scores only come as PDF, which Musia can’t read.</p>
+</dialog>
+
 <input type="file" id="file" multiple hidden>
 <div id="toast" role="status" hidden></div>
 </body>

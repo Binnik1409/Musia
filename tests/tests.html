@@ -143,6 +143,8 @@ await test('reads compressed .mxl', async () => {
 await test('refuses other files with a clear message', async () => {
   let msg = '';
   await importFile('x.pdf', bytes('%PDF-1.4')).catch((e) => (msg = e.message));
+  if (!msg.includes('PDF')) throw new Error('message was: ' + msg);
+  await importFile('x.txt', bytes('hello')).catch((e) => (msg = e.message));
   if (!msg.includes('.mid')) throw new Error('message was: ' + msg);
 });
 

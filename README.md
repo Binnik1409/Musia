@@ -39,6 +39,8 @@ Drag the music to look around. It goes back to your place after a moment, unless
 
 ## Add your own music
 
+Search for a song under **Music** and tap **Find on MuseScore** to get it from there with your own account. Musia waits with the next step while you download it.
+
 **Music → Add music file** takes `.mid`, `.musicxml`, `.xml` and `.mxl`. MusicXML gives the best sheet music, because MIDI files don't contain note spelling or fingering, and sometimes not which hand plays what.
 
 ## For developers

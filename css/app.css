@@ -106,6 +106,9 @@ h2 + .cards { margin-top: 0; }
 .card .name { min-width: 0; display: grid; gap: 3px; }
 .card .name b { font-size: 22px; line-height: 1.2; font-weight: 750; letter-spacing: -.015em; overflow-wrap: anywhere; }
 .card small { font-size: 16px; color: var(--soft); }
+.views { display: flex; align-items: center; gap: 4px; margin-top: 4px; font-size: 13px; font-weight: 600; color: var(--soft); }
+#library .views svg { width: 16px; height: 16px; }
+.views svg + svg, .views svg:nth-of-type(2) { margin-left: 8px; }
 .card .best { flex: none; display: grid; justify-items: end; color: var(--soft); font-size: 13px; font-weight: 600; }
 .card .best b { color: var(--ink); font-size: 20px; line-height: 1.1; font-weight: 800; font-variant-numeric: tabular-nums; }
 .week { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; color: var(--soft); font-size: 15px; }
@@ -234,6 +237,10 @@ select { min-height: 40px; padding: 0 8px; border: 1px solid var(--line); border
 .switch::after { content: ''; position: absolute; left: 3px; top: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: transform .15s; box-shadow: 0 1px 2px #0004; }
 .switch:checked { background: var(--ok); }
 .switch:checked::after { transform: translateX(20px); }
+.steps { margin: 12px 0 4px; padding-left: 24px; display: grid; gap: 8px; font-size: 17px; }
+#fetch h3 { padding-right: 48px; overflow-wrap: anywhere; }
+#fetch .main, #fetch .second { width: 100%; margin-top: 12px; justify-content: center; text-decoration: none; }
+a.main { display: flex; align-items: center; }
 .help { color: var(--soft); font-size: 15px; margin: 6px 0; }
 .score { display: flex; align-items: baseline; gap: 10px; }
 .score b { font-size: 56px; line-height: 1; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
