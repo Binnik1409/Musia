@@ -39,7 +39,7 @@ Drag the music to look around. It goes back to your place after a moment, unless
 
 ## Connect the keyboard with a cable
 
-On a computer with Chrome or Edge, plug the keyboard in with a USB cable and choose **My keyboard → Connect with a USB cable**. Musia then gets every key exactly and doesn't need the microphone. iPhones don't allow this for web apps.
+On a computer with Chrome or Edge, plug the keyboard in with a USB cable (most have an almost square USB-B port for this; the flat one is for memory sticks) and choose **My keyboard → Connect with a USB cable**. Musia then gets every key exactly and doesn't need the microphone. iPhones don't allow this for web apps.
 
 ## Add your own music
 

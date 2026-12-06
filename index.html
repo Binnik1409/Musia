@@ -120,10 +120,14 @@
 <dialog id="mic" aria-labelledby="mic-title">
   <form method="dialog"><button class="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></form>
   <h3 id="mic-title">My keyboard</h3>
+  <div class="halves">
+  <div>
   <p class="help">Which piano are you playing?</p>
   <div id="sounds" role="radiogroup" aria-label="Piano"></div>
   <button id="teach-open" class="second">Add another piano</button>
   <div class="cable"><p class="cable-text help"></p><button class="cable-go second">Connect with a USB cable</button></div>
+  </div>
+  <div>
   <h4>Check what Musia hears</h4>
   <p class="help">Play a few single notes. Their names should show up here.</p>
   <p id="mic-note">–</p>
@@ -133,6 +137,8 @@
   <p class="help">The tuning sets this for you. Turn it up if soft notes are missed, or down if Musia reacts to noise.</p>
   <button id="retune" class="quiet">Tune this piano again</button>
   <button id="sound-remove" class="danger">Delete this piano</button>
+  </div>
+  </div>
 </dialog>
 
 <dialog id="teach" aria-labelledby="teach-title">

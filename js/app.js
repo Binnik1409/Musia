@@ -732,9 +732,9 @@ const cable = new Cable({
 });
 function showCable() {
   for (const box of document.querySelectorAll('.cable')) {
-    box.hidden = !Cable.supported || (box.parentElement.id === 'teach' && !!lesson);
+    box.hidden = !Cable.supported || (box.closest('dialog').id === 'teach' && !!lesson);
     box.querySelector('.cable-text').textContent = cable.on ? `Connected by cable: ${cable.name}. Musia gets every key exactly, so you don’t need to tune it.`
-      : cable.asked ? 'No keyboard found. Switch it on, plug the cable into this computer, and it appears here by itself.' : 'On a computer you can also plug the keyboard in with a USB cable. Then Musia doesn’t need to listen.';
+      : cable.asked ? 'No keyboard found. Switch it on and use its almost square USB port, the one for computers. The flat port is for memory sticks. The keyboard appears here by itself.' : 'On a computer you can also plug the keyboard in with a USB cable. Then Musia doesn’t need to listen.';
     box.querySelector('.cable-go').hidden = cable.on || cable.asked;
   }
 }
@@ -929,7 +929,7 @@ async function startPractice() {
   } catch (e) {
     const blocked = e.name === 'NotAllowedError';
     toast(blocked
-      ? 'The microphone is blocked. Tap the keys on the screen for now, or allow the microphone in your phone’s Settings.'
+      ? 'The microphone is blocked. Tap the keys on the screen for now, or allow the microphone in the settings of your phone or browser.'
       : `Couldn’t start the microphone, so use the keys on the screen. (${e.message})`, 7000);
     if (settings.view === 'sheet') setView('split');
   }
@@ -1192,7 +1192,7 @@ $('names').onchange = $('fingers').onchange = labels;
 function showHeard(midi) { $('mic-note').textContent = midiName(midi); }
 
 const micProblem = (e) => (e.name === 'NotAllowedError'
-  ? 'The microphone is blocked. Allow it for this app in your phone’s Settings, then try again.'
+  ? 'The microphone is blocked. Allow it for this app in the settings of your phone or browser, then try again.'
   : `Couldn’t start the microphone. ${e.message}`);
 
 const pianos = () => [{ id: '', name: 'Any piano (not tuned)' }, ...settings.sounds];

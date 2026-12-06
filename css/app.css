@@ -220,7 +220,7 @@ dialog {
   border: 0; padding: 20px 20px calc(env(safe-area-inset-bottom) + 18px); width: 100%; max-width: 480px; max-height: 92dvh; overflow: auto;
   margin: auto auto 0; border-radius: 16px 16px 0 0; border-top: 4px solid var(--felt); background: var(--paper); color: var(--ink);
 }
-@media (min-width: 560px) and (min-height: 560px) { dialog { margin: auto; border-radius: 16px; } }
+@media (min-width: 560px) { dialog { margin: auto; border-radius: 16px; } }
 dialog::backdrop { background: #0b0d1099; }
 dialog h3 { font-size: 24px; line-height: 1.15; font-weight: 800; letter-spacing: -.02em; margin-bottom: 8px; }
 #options h3, #mic h3, #teach h3 { padding-right: 48px; margin-bottom: 2px; }
@@ -308,4 +308,13 @@ textarea { font: inherit; color: inherit; width: 100%; padding: 10px 12px; borde
   .bar-top { min-width: 48px; padding-right: 0; }
   .switches { gap: 5px; }
   .switches .seg button { padding: 0 5px; }
+}
+
+/* Laptops: windows use the width of the screen, so there is less to scroll */
+@media (min-width: 820px) {
+  dialog { max-width: 560px; max-height: 94dvh; padding: 24px 28px; }
+  #mic { max-width: 860px; }
+  .halves { display: grid; grid-template-columns: 1fr 1fr; gap: 0 36px; align-items: start; }
+  .halves h4 { margin-top: 0; }
+  #teach { max-width: 680px; }
 }
