@@ -279,7 +279,7 @@ export class SheetView {
     const systems = [];
     let sp;
     if (this.mode === 'line') {
-      sp = Math.max(6, Math.min(12, (this.h - 12) / height));
+      sp = Math.max(6, Math.min(this.w > 900 ? 15 : 12, (this.h - 12) / height));
       const sys = { bars: [], x0: startW(bars[0].fifths), stretch: 1, y: Math.max(0, (this.h / sp - height) / 2) };
       let x = sys.x0;
       for (const b of bars) { sys.bars.push({ b, x }); x += b.head + b.body; }

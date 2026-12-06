@@ -40,8 +40,7 @@ export class FallingView {
       if (lo > 24 && (lo + hi) / 2 > 62) lo -= lo % 12 === 5 ? 5 : 7;
       else hi += hi % 12 === 4 ? 7 : 5;
     }
-    this.lo = Math.max(21, lo);
-    this.hi = Math.min(108, hi);
+    this.need = [Math.max(21, lo), Math.min(108, hi)];
     this.keys = null;
   }
 
@@ -63,17 +62,31 @@ export class FallingView {
   }
 
   #place() {
+    // On a wide screen, show more of the keyboard instead of very wide keys
+    let [lo, hi] = this.need;
+    const count = () => { let n = 0; for (let m = lo; m <= hi; m++) if (!isBlack(m)) n++; return n; };
+    const tall = Math.min(this.h * 0.36, 230), widest = Math.max(this.w < 600 ? 60 : 22, tall / 4.6); // on a phone, large keys are easier to tap
+    while (this.w / count() > widest && (lo > 21 || hi < 108)) {
+      // Whole groups of keys (C to E, F to B), on the side with the least around the music
+      if (hi >= 108 || (lo > 21 && this.need[0] - lo <= hi - this.need[1])) lo = Math.max(21, lo - (lo % 12 === 5 ? 5 : 7));
+      else hi = Math.min(108, hi + (hi % 12 === 4 ? 7 : 5));
+    }
+    while (isBlack(lo)) lo--;
+    while (isBlack(hi)) hi++;
+    this.lo = lo;
+    this.hi = hi;
     const whites = [];
-    for (let m = this.lo; m <= this.hi; m++) if (!isBlack(m)) whites.push(m);
-    const w = this.w / whites.length, bw = w * 0.62;
-    this.kh = Math.max(56, Math.min(this.h * 0.3, w * 5.2, 150));
+    for (let m = lo; m <= hi; m++) if (!isBlack(m)) whites.push(m);
+    // Even a whole piano can be too small for a very wide screen: then it stands in the middle
+    const w = Math.min(this.w / whites.length, Math.max(widest, 30)), bw = w * 0.62, left = (this.w - w * whites.length) / 2;
+    this.kh = Math.max(56, Math.min(tall, w * 5.2));
     this.top = this.h - this.kh;
     this.keys = new Map();
-    whites.forEach((m, i) => this.keys.set(m, { x: i * w, w }));
+    whites.forEach((m, i) => this.keys.set(m, { x: left + i * w, w }));
     for (let m = this.lo; m <= this.hi; m++) {
       if (!isBlack(m)) continue;
-      const left = this.keys.get(m - 1);
-      const edge = left ? left.x + w : 0;
+      const before = this.keys.get(m - 1);
+      const edge = before ? before.x + w : left;
       const nudge = { 1: -0.1, 3: 0.1, 6: -0.13, 8: 0, 10: 0.13 }[m % 12] * w;
       this.keys.set(m, { x: edge - bw / 2 + nudge, w: bw, black: true });
     }

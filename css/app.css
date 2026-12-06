@@ -318,3 +318,34 @@ textarea { font: inherit; color: inherit; width: 100%; padding: 10px 12px; borde
   .halves h4 { margin-top: 0; }
   #teach { max-width: 680px; }
 }
+
+/* Laptops: one slim bar at the top, the music gets the rest */
+@media (min-width: 900px) and (min-height: 521px) {
+  .wide { max-width: 1180px; padding-left: 28px; padding-right: 28px; }
+  .lid { position: sticky; top: 0; z-index: 2; }
+  .lid .wide { min-height: 60px; }
+  .tabs { position: fixed; inset: 0 auto auto 50%; transform: translateX(-50%); z-index: 3; background: none; padding: 0; }
+  .tabs button { display: flex; align-items: center; gap: 8px; flex: none; min-height: 64px; padding: 4px 20px 0; border-top: 0; border-bottom: 4px solid transparent; font-size: 15px; }
+  .tabs [aria-current] { border-color: #fff; }
+  .card:hover { border-color: var(--soft); }
+  #library main { padding-top: 32px; }
+  #finder { max-width: 640px; }
+
+  #practice { grid-template: 'top switches' auto 'stage stage' 1fr 'controls controls' auto / minmax(0, 1fr) auto; background: var(--lacquer); }
+  .bar-top { grid-area: top; border: 0; padding: 6px 8px 6px 12px; }
+  #practice .now { text-align: left; padding-left: 4px; }
+  .now h2 { font-size: 19px; }
+  .switches { grid-area: switches; flex-wrap: nowrap; gap: 10px; align-items: center; background: none; padding: 8px 20px 8px 8px; }
+  .switches .seg { background: var(--lacquer-2); }
+  .switches .seg button { color: var(--on-lacquer-soft); padding: 0 13px; }
+  .switches .seg [aria-pressed=true] { background: var(--on-lacquer); color: var(--lacquer); }
+  #options-open { min-height: 44px; background: var(--lacquer-2); color: var(--on-lacquer); border: 0; }
+  #stage { grid-area: stage; border-top: 4px solid var(--felt); }
+  #stage[data-view=split] #sheet { flex-basis: 40%; }
+  #practice .controls { grid-area: controls; grid-template-columns: 1fr 130px 190px 130px 1fr; gap: 12px; padding: 10px 24px; }
+  #practice #status { grid-column: 1; grid-row: 1; justify-content: flex-start; text-align: left; }
+  #listen { grid-column: 2; }
+  #start { grid-column: 3; }
+  #skip { grid-column: 4; }
+}
+

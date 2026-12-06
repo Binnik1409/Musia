@@ -1090,6 +1090,24 @@ function sizeViews() {
 }
 new ResizeObserver(sizeViews).observe($('stage'));
 
+// With a mouse or touchpad, scrolling looks around in the music
+for (const [canvas, at] of [[$('bars'), (d) => lookAt(lookFrom - d / bars.scale)], [$('sheet'), (d) => (sheet.mode === 'line' ? lookAt(sheet.shifted(lookFrom, d)) : (sheet.scrollTo(panFrom + d), redraw()))]]) {
+  canvas.addEventListener('wheel', (e) => {
+    if (!session || e.ctrlKey) return;
+    e.preventDefault();
+    startLook();
+    at((Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * (e.deltaMode ? 30 : 1));
+    endLook();
+  }, { passive: false });
+}
+// The space bar starts and pauses
+document.addEventListener('keydown', (e) => {
+  if (e.code !== 'Space' || e.repeat || $('practice').hidden || $('start').disabled || document.querySelector('dialog[open]')) return;
+  e.preventDefault();
+  document.activeElement?.blur();
+  $('start').click();
+});
+
 $('back').onclick = leave;
 $('start').onclick = () => (mode === 'practise' ? pause() : startPractice());
 $('listen').onclick = listen;
