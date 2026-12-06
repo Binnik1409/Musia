@@ -90,7 +90,7 @@ export function engrave(score) {
           const next = starts[k + 1]?.[0] ?? barEnd;
           const dur = Math.min(next - start, Math.max(...segs.map((s) => s.end - s.start)));
           let at = start;
-          const pieces = splitLength(dur);
+          const pieces = splitLength(Math.max(3, dur));
           pieces.forEach((v, j) => {
             const [type, dots, trip] = VALUES.get(v);
             const heads = segs
@@ -179,6 +179,7 @@ function addRests(list, staff, bar, from, to) {
   while (to - from > 2) {
     const off = (from - bar.start) % beat;
     const room = off ? Math.min(to - from, beat - off) : to - from;
+    if (room <= 2) { from += room; continue; } // too short to write down
     const v = splitLength(room)[0];
     const [type, dots, trip] = VALUES.get(v);
     list.push({ staff, start: from, dur: v, rest: type, dots, trip });

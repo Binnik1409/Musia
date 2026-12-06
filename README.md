@@ -22,16 +22,17 @@ It needs iOS 16.4 or newer and works offline after the first visit. When the fil
 ## Finding your way around
 
 - **My sessions** lists what you have practised, latest first. **Continue** picks up at the bar where you stopped, with the same choices.
-- **Music** has the songs, with a search box.
+- **Music** has the songs. The search box also finds about 1,900 free scores online. They are kept on the phone once you practise them.
 - **Practices** has chords, scales, arpeggios, finger technique and note reading.
 
 For every song you choose the hands (left, right or both), the notes (all, only chords, or single notes) and what to see (sheet music, falling bars or both).
 
 ## Getting good listening results
 
-- Use a plain piano sound, without reverb, layers or rhythm backing. Electric piano sounds are recognised less well.
+- Use a sound without much reverb and without rhythm backing.
 - Put the phone near the piano's speakers. Headphones in the piano mean the phone hears nothing.
-- Try **Mic check** first and adjust the sensitivity there.
+- Try **My keyboard** first: it shows the notes it hears, and you can adjust the sensitivity there.
+- If notes are missed, or you use another sound than a plain piano, open **My keyboard → Teach Musia a new sound**. You play nine notes, and the app learns what that sound is like through your phone. Teach it once for each sound you use, and choose the one your keyboard is set to.
 - If a chord isn't accepted, play it again; all its notes must be heard within two seconds. **Skip note** gets you past anything that won't register.
 
 ## Add your own music
@@ -44,6 +45,10 @@ Plain HTML, CSS and JavaScript with no build step.
 
 - `python tests/serve.py`, then open http://localhost:8123 (tests at `/tests/tests.html`)
 - `js/library.js` holds the built-in pieces in a short text notation, described in `js/model.js`
+- `tests/bench.html` measures the listening on simulated instruments; run it after changing `js/detector.js` or `js/instrument.js`
+- `songs.json`, the list of online songs, is made by `tools/make-songs.py`
 - New files must be added to the list in `sw.js` to work offline
+
+The online scores come from the [MuseTrainer library](https://github.com/musetrainer/library) and from selections of [PDMX](https://zenodo.org/records/15571083) (Long, Novack, Berg-Kirkpatrick and McAuley, CC BY 4.0) in [pd-score-corpus](https://github.com/GCraftsman/pd-score-corpus) and [magic-music-notes](https://github.com/owoswsoffical-debug/magic-music-notes). Only music by composers who died long ago and traditional songs is listed.
 
 The music font is [Bravura](https://github.com/steinbergmedia/bravura) by Steinberg, under the SIL Open Font License (`fonts/OFL.txt`).

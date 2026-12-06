@@ -5,7 +5,9 @@ const read = (key, def) => {
 };
 const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage full or blocked */ } };
 
-export const settings = read('fermata.settings', { view: 'split', names: false, fingers: true, sensitivity: 0.5, a4: 440 });
+export const settings = read('fermata.settings', { view: 'split', names: false, fingers: true, sensitivity: 0.5, a4: 440, sounds: [], sound: '' });
+/** The keyboard sound in use: one the app was taught, or the standard settings. */
+export const currentSound = () => settings.sounds.find((s) => s.id === settings.sound) ?? settings;
 export const saveSettings = () => write('fermata.settings', settings);
 
 const progress = read('fermata.progress', {});
@@ -58,8 +60,7 @@ const run = async (mode, fn) => {
   });
 };
 export const importedScores = () => run('readonly', (s) => s.getAll());
-export const saveScore = async (score) => {
-  const id = 'my-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+export const saveScore = async (score, id = 'my-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)) => {
   await run('readwrite', (s) => s.put({ id, added: Date.now(), score }));
   navigator.storage?.persist?.().catch(() => {});
   return id;

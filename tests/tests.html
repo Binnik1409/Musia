@@ -10,6 +10,9 @@ import { buildScore, chosenNotes, spell, stepsFor } from '../js/model.js';
 import { Session } from '../js/engine.js';
 import { Detector } from '../js/detector.js';
 import { engrave } from '../js/sheet.js';
+import { studio } from './sounds.js';
+import { teach } from './bench.js';
+import { catalogue } from '../js/songs.js';
 
 const out = [];
 async function test(name, fn) {
@@ -168,6 +171,37 @@ for (const sr of [44100, 48000]) {
     eq(heard.map((h) => h.sort()), seq);
   });
 }
+
+await test('odd rhythms can still be written down', () => {
+  const s = buildScore({ title: 'O', time: [2, 4], key: 0, tempo: 60, R: 'C4q D' });
+  Object.assign(s.notes[0], { start: 47, dur: 1 });
+  Object.assign(s.notes[1], { start: 50, dur: 2 });
+  engrave(s);
+});
+
+await test('learns a keyboard sound from nine notes', () => {
+  for (const [name, a4] of [['Grand piano', 440], ['Electric piano (FM)', 443]]) {
+    const { result, learned } = teach(studio(name, 48000, 5, { a4 }), 48000);
+    eq(learned, 9, name);
+    if (Math.abs(result.a4 - a4) > 0.6) throw new Error(`${name}: tuning ${result.a4}, expected ${a4}`);
+    if (Math.max(...result.notes.map((n) => Math.abs(n.cents))) > 6) throw new Error(`${name}: notes out of tune`);
+  }
+});
+
+await test('notices when another key is played in the lesson', () => {
+  for (const name of ['Bright piano', 'Electric piano (tine)']) {
+    for (const shift of [-12, -2, -1, 1, 2, 12, 19]) {
+      const said = [43, 60, 72].filter((m) => teach(studio(name, 48000, 5), 48000, { shift, lesson: [m] }).learned);
+      eq(said, [], `${name}, ${shift} keys off`);
+    }
+  }
+});
+
+await test('the list of online songs is in order', async () => {
+  const all = await catalogue();
+  if (all.length < 1000 || all.some((s) => !s.title || !s.composer || !/^[\w./@-]+$/.test(s.source + s.path))) throw new Error('bad entry');
+  eq(new Set(all.map((s) => s.id)).size, all.length, 'unique ids');
+});
 
 const failed = out.filter((x) => !x).length;
 document.title = failed ? `${failed} FAILED` : 'All passed';

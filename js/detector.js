@@ -5,10 +5,11 @@
 // matrix factorisation with a fixed dictionary). A key counts as *struck* when its
 // share of the mix jumps up, so notes that are merely still ringing don't count.
 
+import { N, Spectrum } from './spectrum.js';
+import { soundOf } from './instrument.js';
+
 const LOW = 28, HIGH = 103; // E1..G7
 const KEYS = HIGH - LOW + 1;
-const N = 8192;
-const MAX_HZ = 5200;
 const ITER = 24;
 // How big a jump must be, relative to recent loudness, to count as a strike
 const T_SINGLE = 0.15, T_CHORD = 0.09, T_MASKED = 0.06, T_OTHER = 0.45;
@@ -20,7 +21,7 @@ const HARMONIC = [12, 19, 24, 28, 31, 34, 36];
 export const harmonicallyRelated = (a, b) => HARMONIC.includes(Math.abs(a - b));
 
 export class Detector {
-  constructor(sampleRate, { a4 = 440, sensitivity = 0.5 } = {}) {
+  constructor(sampleRate, { a4 = 440, sensitivity = 0.5, notes } = {}) {
     this.sr = sampleRate;
     this.hop = Math.round(sampleRate / 47);
     this.ring = new Float32Array(N);
@@ -29,10 +30,10 @@ export class Detector {
     this.expected = new Set();
     this.time = 0;
     this.setSensitivity(sensitivity);
-    this.#fftSetup();
-    this.bins = Math.ceil((MAX_HZ * N) / sampleRate);
-    this.mag = new Float64Array(this.bins);
-    this.setTuning(a4);
+    this.fft = new Spectrum(sampleRate);
+    this.bins = this.fft.bins;
+    this.mag = this.fft.mag;
+    this.setInstrument({ a4, notes });
     this.act = new Float64Array(KEYS);
     this.ref = new Float64Array(KEYS);
     this.rise = new Float64Array(KEYS);
@@ -47,28 +48,16 @@ export class Detector {
     this.gate = 0.02 * Math.pow(0.02, s); // s=0 only loud playing, s=1 very soft
   }
 
-  setTuning(a4) {
-    const { bins, sr } = this;
-    // Shape of one pure tone in the spectrum, sampled finely around its centre
-    const R = 5, Q = 16;
-    const shape = new Float64Array(2 * R * Q + 1);
-    for (let i = 0; i < shape.length; i++) {
-      const w = (2 * Math.PI * (i / Q - R)) / N;
-      let re = 0, im = 0;
-      for (let n = 0; n < N; n++) { re += this.win[n] * Math.cos(w * n); im += this.win[n] * Math.sin(w * n); }
-      shape[i] = Math.hypot(re, im);
-    }
+  /** Work out what each key looks like in the spectrum; notes are what instrument.js learned, if anything. */
+  setInstrument({ a4 = 440, notes } = {}) {
+    const { bins, sr, fft } = this;
+    const { shape, R, Q } = fft.tone();
+    const sound = soundOf(notes);
     this.T = [];
     for (let k = 0; k < KEYS; k++) {
-      const midi = LOW + k, f0 = a4 * 2 ** ((midi - 69) / 12);
       const t = new Float64Array(bins);
-      const slope = 0.28 + 0.75 * Math.min(1, Math.max(0, (midi - 40) / 45));
       let lo = bins, hi = 0;
-      for (let h = 1; h <= 14; h++) {
-        const f = h * f0 * Math.sqrt(1 + 0.0003 * h * h);
-        if (f > MAX_HZ) break;
-        // Phone speakers and mics lose the deepest frequencies
-        const amp = Math.exp(-slope * (h - 1)) / Math.sqrt(1 + (110 / f) ** 4);
+      for (const { f, amp } of sound(LOW + k, a4)) {
         const c = (f * N) / sr;
         for (let b = Math.max(0, Math.ceil(c - R)); b <= Math.min(bins - 1, Math.floor(c + R)); b++) {
           t[b] += amp * shape[Math.round((b - c + R) * Q)];
@@ -97,48 +86,9 @@ export class Detector {
     return out;
   }
 
-  #fftSetup() {
-    // A lopsided window: its peak sits near the newest samples, which halves the delay
-    this.win = new Float64Array(N);
-    const peak = Math.round(N * 0.78);
-    let sum = 0;
-    for (let n = 0; n < N; n++) {
-      const x = n < peak ? n / peak : (N - n) / (N - peak);
-      this.win[n] = 0.5 - 0.5 * Math.cos(Math.PI * x);
-      sum += this.win[n];
-    }
-    for (let n = 0; n < N; n++) this.win[n] *= 2 / sum;
-    this.cos = new Float64Array(N / 2);
-    this.sin = new Float64Array(N / 2);
-    for (let i = 0; i < N / 2; i++) { this.cos[i] = Math.cos((2 * Math.PI * i) / N); this.sin[i] = -Math.sin((2 * Math.PI * i) / N); }
-    const bits = Math.log2(N);
-    this.rev = new Uint16Array(N);
-    for (let i = 0; i < N; i++) this.rev[i] = (this.rev[i >> 1] >> 1) | ((i & 1) << (bits - 1));
-    this.re = new Float64Array(N);
-    this.im = new Float64Array(N);
-  }
-
-  #spectrum() {
-    const { re, im, rev, cos, sin, ring, fill, win, mag, bins } = this;
-    for (let i = 0; i < N; i++) re[rev[i]] = ring[(fill + i) & (N - 1)] * win[i];
-    im.fill(0);
-    for (let size = 2; size <= N; size *= 2) {
-      const half = size / 2, step = N / size;
-      for (let s = 0; s < N; s += size) {
-        for (let j = 0, k = 0; j < half; j++, k += step) {
-          const a = s + j, b = a + half;
-          const tr = re[b] * cos[k] - im[b] * sin[k], ti = re[b] * sin[k] + im[b] * cos[k];
-          re[b] = re[a] - tr; im[b] = im[a] - ti;
-          re[a] += tr; im[a] += ti;
-        }
-      }
-    }
-    for (let b = 0; b < bins; b++) mag[b] = Math.sqrt(re[b] * re[b] + im[b] * im[b]);
-  }
-
   #analyse(out) {
     this.time += this.hop / this.sr;
-    this.#spectrum();
+    this.fft.read(this.ring, this.fill);
     const { mag, bins, act } = this;
 
     let peak = 0;

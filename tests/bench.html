@@ -1,0 +1,27 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Listening benchmark</title>
+<style>body{font:14px system-ui;margin:2em} td,th{padding:4px 10px;text-align:right;border-bottom:1px solid #ccc} td:first-child{text-align:left}</style>
+<h1>Listening benchmark</h1>
+<p>Per cent of steps accepted, before → after learning the instrument. The first two should be high, the rest low. Takes a few minutes.</p>
+<table><thead></thead><tbody></tbody></table>
+<script type="module">
+// One worker per instrument, so it finishes in reasonable time
+import { INSTRUMENTS } from './sounds.js';
+const opts = Object.fromEntries([...new URLSearchParams(location.search)].map(([k, v]) => [k, +v]));
+const TESTS = ['single', 'both', 'wrong ±1–2', 'octave low', 'octave high', 'chord, one missing'];
+const cells = (tag, v) => { const tr = document.createElement('tr'); tr.append(...v.map((t) => Object.assign(document.createElement(tag), { textContent: t }))); return tr; };
+document.querySelector('thead').append(cells('th', ['', ...TESTS, 'false alarms', 'notes learned']));
+window.rows = [];
+await Promise.all(Object.keys(INSTRUMENTS).map((name) => new Promise((done, fail) => {
+  const w = new Worker('bench-worker.js', { type: 'module' });
+  w.postMessage({ ...opts, names: [name] });
+  w.onerror = fail;
+  w.onmessage = ({ data: r }) => {
+    window.rows.push(r);
+    document.querySelector('tbody').append(cells('td', [name, ...TESTS.map((t) => `${r[t + ' before']} → ${r[t + ' after']}`), `${r['both before fuss']} → ${r['both after fuss']}`, r.learned]));
+    done();
+  };
+})));
+document.title = 'Done';
+</script>

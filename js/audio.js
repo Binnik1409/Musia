@@ -15,10 +15,11 @@ export class Mic {
   }
 
   get on() { return !!this.stream; }
-  get level() { return this.detector?.level ?? 0; }
+  get level() { return (this.teacher ?? this.detector)?.level ?? 0; }
 
+  /** settings: { a4, sensitivity, notes }, see instrument.js */
   async start(settings) {
-    Object.assign(this.settings, settings);
+    this.settings = settings;
     if (this.on) return;
     if (!navigator.mediaDevices?.getUserMedia) throw new Error('This browser can’t use the microphone here. Open the app over https.');
     const token = (this.token = {});
@@ -43,6 +44,7 @@ export class Mic {
       return;
     }
     this.stream = stream;
+    this.used = true;
     this.ctx = ctx;
     this.detector = new Detector(ctx.sampleRate, this.settings);
     const src = ctx.createMediaStreamSource(stream);
@@ -52,6 +54,8 @@ export class Mic {
     src.connect(tap).connect(mute).connect(ctx.destination);
     tap.port.onmessage = (e) => {
       if (this.ctx !== ctx) return;
+      // While the app is learning a sound, the lesson gets the microphone
+      if (this.teacher) return this.teacher.process(e.data);
       const notes = this.detector.process(e.data);
       if (notes.length) this.onNotes(notes);
     };
@@ -70,7 +74,7 @@ export class Mic {
     this.token = null;
     this.stream?.getTracks().forEach((t) => t.stop());
     this.ctx?.close();
-    this.stream = this.ctx = this.detector = null;
+    this.stream = this.ctx = this.detector = this.teacher = null;
   }
 }
 

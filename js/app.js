@@ -4,10 +4,12 @@ import { importFile } from './importers.js';
 import { chosenNotes, measureAt, midiName } from './model.js';
 import { Session } from './engine.js';
 import { Mic, Synth } from './audio.js';
+import { LESSON, Teacher } from './instrument.js';
+import { catalogue, download, matches, plain } from './songs.js';
 import { SheetView, drawIncipit } from './sheet.js';
 import { FallingView } from './falling.js';
 import {
-  addPractice, deleteScore, forget, importedScores, practiceSummary, practised, progressFor, saveScore, saveSettings, saveVisit, settings, updateProgress,
+  addPractice, currentSound, deleteScore, forget, importedScores, practiceSummary, practised, progressFor, saveScore, saveSettings, saveVisit, settings, updateProgress,
 } from './store.js';
 
 const $ = (id) => document.getElementById(id);
@@ -51,7 +53,7 @@ const el = (tag, className = '', text = '') => Object.assign(document.createElem
 async function loadMine() {
   try {
     mine = (await importedScores()).sort((a, b) => b.added - a.added).map(({ id, score }) => ({
-      id, title: score.title, composer: score.composer, kind: 'mine', load: () => score,
+      id, title: score.title, composer: score.composer, kind: id.startsWith('web-') ? 'saved' : 'mine', load: () => score,
     }));
   } catch {
     mine = [];
@@ -132,30 +134,72 @@ function weekChart() {
   return box;
 }
 
-const plain = (t) => (t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const SHOWN = 40;
 function listMusic() {
   const songs = [...mine, ...library.filter((p) => p.kind === 'piece')];
-  const groupOf = (p) => (p.kind === 'mine' ? 'Added by you' : LEVELS[p.level]);
+  const groupOf = (p) => ({ mine: 'Added by you', saved: 'From your searches' })[p.kind] ?? LEVELS[p.level];
   const groups = [...new Set(songs.map(groupOf))];
   showFilter(groups);
-  const words = plain(query).split(/\s+/).filter(Boolean);
-  // A search looks through everything, whichever group was open
-  $('filter').hidden = words.length > 0;
-  const found = songs.filter((p) => (words.length
-    ? words.every((w) => plain(`${p.title} ${p.composer}`).includes(w))
-    : !filter.music || groupOf(p) === filter.music));
-  if (words.length) section('', found);
-  else for (const g of groups) section(g, found.filter((p) => groupOf(p) === g));
+  const searching = query.trim().length > 1;
+  $('filter').hidden = searching;
+  if (!searching) {
+    for (const g of groups) if (!filter.music || filter.music === g) section(g, songs.filter((p) => groupOf(p) === g));
+    addOwn('Add another song');
+    return;
+  }
+  const here = songs.filter((p) => matches(query, plain(`${p.title} ${p.composer}`)));
+  section(here.length ? 'On this phone' : '', here);
+  const online = el('div');
+  $('list').append(online);
+  const asked = query;
+  const wait = setTimeout(() => (online.textContent = 'Searching…'), 300);
+  catalogue().then((all) => {
+    const found = all.filter((p) => matches(asked, p.text) && !mine.some((m) => m.id === p.id));
+    return () => {
+      section(found.length ? 'Found online' : '', found.slice(0, SHOWN));
+      if (found.length > SHOWN) $('list').append(el('p', 'note', `And ${found.length - SHOWN} more. Type another word, such as the composer, to narrow it down.`));
+      if (found.length) $('list').append(el('p', 'note', 'Free scores from the MuseTrainer library and the PDMX collection (CC BY 4.0).'));
+      return found.length;
+    };
+  }, () => () => { $('list').append(el('p', 'note', 'The online songs couldn’t be loaded. Check that the phone is online.')); return 0; }).then((show) => {
+    clearTimeout(wait);
+    if (asked !== query || tab !== 'music' || !online.isConnected) return; // something else was typed meanwhile
+    online.remove();
+    const count = show() + here.length;
+    addOwn(count ? 'Not the one you wanted?' : `No free score of “${asked.trim()}” found`, asked.trim());
+    drawIncipits();
+  });
+}
 
-  const add = el('div', 'add');
-  add.append(
-    el('h2', '', found.length ? 'Add another song' : `“${query.trim()}” isn’t in Musia yet`),
-    el('p', '', 'You can add songs as MIDI (.mid) or MusicXML (.musicxml, .mxl) files. MusicXML gives the best sheet music. The files stay on this phone.'),
-  );
-  const pick = el('button', found.length ? 'second' : 'main', 'Add music file');
+function addOwn(title, wanted = '') {
+  const box = el('div', 'add');
+  box.append(el('h2', '', title));
+  if (wanted) box.append(el('p', '', 'The search covers older music that is free to share. Newer songs are under copyright, but you can add one yourself if you have it as a file.'));
+  box.append(el('p', '', 'Musia opens MIDI (.mid) and MusicXML (.musicxml, .mxl) files. They stay on this phone.'));
+  const row = el('div', 'buttons');
+  const pick = el('button', 'second', 'Add music file');
   pick.onclick = () => $('file').click();
-  add.append(pick);
-  $('list').append(add);
+  row.append(pick);
+  if (wanted) row.append(Object.assign(el('a', 'second', 'Look on MuseScore'), { href: 'https://musescore.com/sheetmusic?text=' + encodeURIComponent(wanted), target: '_blank', rel: 'noopener' }));
+  box.append(row);
+  $('list').append(box);
+}
+
+/** Fetch an online song, then let the player choose how to play it. It is kept on the phone once it is practised. */
+let fetching = false;
+async function openOnline(song, card) {
+  if (fetching) return;
+  fetching = true;
+  card.setAttribute('aria-busy', 'true');
+  const from = tab;
+  try {
+    const score = await download(song);
+    if (tab === from && $('practice').hidden && !document.querySelector('dialog[open]')) openSetup({ ...song, load: () => score, keep: () => saveScore(score, song.id) });
+  } catch (e) {
+    toast(e.message, 5000);
+  }
+  fetching = false;
+  card.removeAttribute('aria-busy');
 }
 
 const GROUPS = ['Chords', 'Scales', 'Arpeggios', 'Finger technique', 'Note reading'];
@@ -178,8 +222,8 @@ function songCard(it) {
   if (best !== undefined) head.append(el('span', 'best', `Best ${best}%`));
   b.append(head);
   if (it.composer) b.append(el('small', '', it.composer));
-  if (!it.random) b.append(musicLine(it));
-  b.onclick = () => openSetup(it);
+  if (!it.random && it.load) b.append(musicLine(it));
+  b.onclick = () => (it.load ? openSetup(it) : openOnline(it, b));
   return b;
 }
 
@@ -266,7 +310,10 @@ function openSetup(it) {
   $('setup-title').textContent = it.title;
   $('setup-by').textContent = it.composer ?? '';
   fillChoices($('setup'), sc, o, () => {});
-  const go = (fromStart) => {
+  const go = async (fromStart) => {
+    if (it.keep) {
+      try { await it.keep(); await loadMine(); } catch { toast('The song couldn’t be saved on this phone, so it won’t be in My sessions later.', 5000); }
+    }
     updateProgress(it.id, { hands: o.hands, part: o.part });
     $('setup').close();
     openPiece(it, { sc, fromStart });
@@ -289,7 +336,7 @@ function openSetup(it) {
     $('setup').close();
     showList();
   };
-  $('remove').hidden = it.kind !== 'mine';
+  $('remove').hidden = !['mine', 'saved'].includes(it.kind);
   $('remove').onclick = async () => {
     if (!confirm(`Delete “${it.title}” from this phone? This can’t be undone.`)) return;
     await deleteScore(it.id);
@@ -446,7 +493,7 @@ async function startPractice() {
   if (session.done) { newSession(); }
   $('start').disabled = true;
   try {
-    await mic.start({ sensitivity: settings.sensitivity, a4: settings.a4 });
+    await mic.start(currentSound());
   } catch (e) {
     const blocked = e.name === 'NotAllowedError';
     toast(blocked
@@ -502,6 +549,7 @@ function finish() {
   $('finish-note').textContent = t.length
     ? `The tricky ${t.length > 1 ? 'bars were' : 'bar was'} ${names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0]}.`
     : 'No wrong notes. Try it a little faster, or with the sheet only.';
+  if (session.skipped > 1 && mic.used && !settings.sound) $('finish-note').append(' If Musia didn’t hear notes you played, teach it your keyboard’s sound under My keyboard.');
   const drill = $('drill');
   drill.hidden = !t.length || score.measures.length < 4;
   if (t.length) {
@@ -575,7 +623,7 @@ async function keepAwake(on) {
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) return;
   if (!$('practice').hidden && mode !== 'idle') pause('Paused');
-  if ($('mic').open) $('mic').close();
+  for (const d of ['mic', 'teach']) if ($(d).open) $(d).close();
 });
 
 // ---------- Controls ----------
@@ -676,29 +724,162 @@ function applyLabels() {
   redraw();
 }
 $('names').onchange = $('fingers').onchange = labels;
-// ---------- Mic check ----------
+// ---------- My keyboard ----------
 
 function showHeard(midi) { $('mic-note').textContent = midiName(midi); }
-$('mic-open').onclick = async () => {
+
+const micProblem = (e) => (e.name === 'NotAllowedError'
+  ? 'The microphone is blocked. Allow it for this app in your phone’s Settings, then try again.'
+  : `Couldn’t start the microphone. ${e.message}`);
+
+function showSounds() {
+  const s = currentSound();
+  $('sounds').replaceChildren(...[{ id: '', name: 'Standard piano' }, ...settings.sounds].map(({ id, name }) => {
+    const b = el('button', 'sound', name);
+    b.setAttribute('role', 'radio');
+    b.setAttribute('aria-checked', id === settings.sound);
+    b.onclick = () => { settings.sound = id; saveSettings(); showSounds(); mic.detector?.setInstrument(currentSound()); mic.detector?.setSensitivity(currentSound().sensitivity); };
+    return b;
+  }));
+  $('sens').value = s.sensitivity;
+  $('a4').value = s.a4;
+  $('a4-out').textContent = s.a4 + ' Hz';
+  $('sound-remove').hidden = !settings.sound;
+}
+
+async function openKeyboard() {
   $('mic-note').textContent = '–';
   $('mic-help').textContent = '';
-  $('sens').value = settings.sensitivity;
-  $('a4').value = settings.a4;
-  $('a4-out').textContent = settings.a4 + ' Hz';
+  showSounds();
   $('mic').showModal();
+  $('mic').scrollTop = 0;
   try {
-    await mic.start({ sensitivity: settings.sensitivity, a4: settings.a4 });
+    await mic.start(currentSound());
     mic.expect([]);
   } catch (e) {
-    $('mic-help').textContent = e.name === 'NotAllowedError'
-      ? 'The microphone is blocked. Allow it for this app in your phone’s Settings, then open Mic check again.'
-      : `Couldn’t start the microphone. ${e.message}`;
+    $('mic-help').textContent = micProblem(e);
   }
-};
+}
+$('mic-open').onclick = openKeyboard;
 $('mic').addEventListener('close', () => mic.stop());
-$('sens').oninput = (e) => { settings.sensitivity = +e.target.value; saveSettings(); mic.detector?.setSensitivity(settings.sensitivity); };
-$('a4').oninput = (e) => { settings.a4 = +e.target.value; $('a4-out').textContent = settings.a4 + ' Hz'; };
-$('a4').onchange = () => { saveSettings(); mic.detector?.setTuning(settings.a4); };
+$('sens').oninput = (e) => { currentSound().sensitivity = +e.target.value; saveSettings(); mic.detector?.setSensitivity(+e.target.value); };
+$('a4').oninput = (e) => { currentSound().a4 = +e.target.value; $('a4-out').textContent = e.target.value + ' Hz'; };
+$('a4').onchange = () => { saveSettings(); mic.detector?.setInstrument(currentSound()); };
+$('sound-remove').onclick = () => {
+  if (!confirm(`Delete the sound “${currentSound().name}”? You would have to teach it again.`)) return;
+  settings.sounds = settings.sounds.filter((s) => s.id !== settings.sound);
+  settings.sound = '';
+  saveSettings();
+  showSounds();
+  mic.detector?.setInstrument(currentSound());
+};
+
+// ---------- Teaching a sound ----------
+
+let lesson = null; // the Teacher while a lesson is running
+$('teach-open').onclick = () => {
+  $('mic').close();
+  lesson = null;
+  showLesson();
+  $('teach').showModal();
+};
+$('teach').addEventListener('close', () => {
+  lesson = null;
+  if (!$('mic').open) mic.stop(); // after saving, My keyboard is already listening again
+});
+
+function where(midi) {
+  const n = (midi - 60) / 12;
+  if (!n) return 'middle C';
+  const words = ['', 'one octave', 'two octaves'][Math.abs(n)];
+  return words ? `${words} ${n < 0 ? 'below' : 'above'} middle C` : '';
+}
+
+function showLesson(problem = '') {
+  const state = lesson?.state ?? 'intro';
+  const playing = ['play', 'hold', 'release'].includes(state);
+  const learned = state === 'done' ? lesson.result() : null;
+  $('teach-lesson').hidden = !playing;
+  $('teach-skip').hidden = state !== 'play';
+  $('teach-name').hidden = !learned;
+  $('teach-go').hidden = playing || state === 'quiet';
+  if (state === 'intro') {
+    $('teach-title').textContent = 'Teach Musia a sound';
+    $('teach-text').textContent = problem || `Choose the sound you want to practise with on your keyboard, and put the phone where it usually stands. Musia then asks for ${LESSON.length} single notes. It takes less than a minute.`;
+    $('teach-go').textContent = 'Begin';
+    $('teach-go').onclick = beginLesson;
+  } else if (state === 'quiet') {
+    $('teach-title').textContent = 'Quiet, please';
+    $('teach-text').textContent = 'Musia is listening to the room. Don’t play yet.';
+  } else if (playing) {
+    $('teach-title').textContent = state === 'release' ? (lesson.problem ? 'Not quite' : 'Got it') : state === 'hold' ? 'Listening' : 'Play this key';
+    $('teach-text').textContent = state === 'hold' ? 'Keep holding it.'
+      : state === 'release' ? (lesson.problem ? 'Let go.' : 'Let go, and get ready for the next one.')
+        : { other: 'That sounded like another key. Try the coloured one again.', unclear: 'That wasn’t clear. Play only this key, and hold it for a second.' }[lesson.problem] ?? 'Hold it for about a second, at your normal loudness.';
+    const name = midiName(lesson.midi), hint = where(lesson.midi);
+    $('teach-note').textContent = name;
+    $('teach-step').textContent = [`Note ${lesson.index + 1} of ${LESSON.length}`, hint].filter(Boolean).join(', ');
+    $('teach-keys').setAttribute('aria-label', `Keyboard with ${name} marked`);
+    drawKeys(lesson.midi);
+  } else if (learned) {
+    $('teach-title').textContent = 'Musia knows this sound now';
+    $('teach-text').textContent = 'Give it a name. If you change the sound on your keyboard, choose the matching one under My keyboard, or teach a new one.';
+    $('sound-name').value = settings.sounds.length ? `Sound ${settings.sounds.length + 1}` : 'My keyboard';
+    $('teach-go').textContent = 'Save and try it';
+    $('teach-go').onclick = () => {
+      const id = 's' + Date.now().toString(36);
+      settings.sounds.push({ id, name: $('sound-name').value.trim() || 'My keyboard', ...learned });
+      settings.sound = id;
+      saveSettings();
+      mic.stop();
+      $('teach').close();
+      openKeyboard();
+    };
+  } else {
+    $('teach-title').textContent = 'That wasn’t enough notes';
+    $('teach-text').textContent = 'Musia needs at least four of them to learn a sound.';
+    $('teach-go').textContent = 'Start again';
+    $('teach-go').onclick = beginLesson;
+  }
+}
+
+async function beginLesson() {
+  $('teach-go').disabled = true;
+  try {
+    await mic.start(currentSound());
+    if (!$('teach').open) mic.stop();
+    else if (mic.on) {
+      lesson = mic.teacher = new Teacher(mic.ctx.sampleRate, { onChange: () => showLesson() });
+      showLesson();
+    }
+  } catch (e) {
+    lesson = null;
+    showLesson(micProblem(e));
+  }
+  $('teach-go').disabled = false;
+}
+$('teach-skip').onclick = () => lesson?.skip();
+
+/** A 61-key keyboard with one key marked. */
+function drawKeys(midi) {
+  const c = $('teach-keys'), dpr = Math.min(3, devicePixelRatio || 1), w = c.clientWidth, h = c.clientHeight;
+  c.width = w * dpr;
+  c.height = h * dpr;
+  const g = c.getContext('2d');
+  g.scale(dpr, dpr);
+  const black = (m) => [1, 3, 6, 8, 10].includes(m % 12);
+  const kw = w / 36;
+  let x = 0;
+  const later = [];
+  for (let m = 36; m <= 96; m++) {
+    if (black(m)) { later.push([m, x - kw * 0.32]); continue; }
+    g.fillStyle = m === midi ? theme.hand.R.main : theme.whiteKey;
+    g.fillRect(x + 0.5, 0, kw - 1, h);
+    if (m === 60) { g.fillStyle = m === midi ? theme.onBar : theme.felt; g.beginPath(); g.arc(x + kw / 2, h - 8, 2.5, 0, 7); g.fill(); }
+    x += kw;
+  }
+  for (const [, at] of later) { g.fillStyle = theme.blackKey; g.fillRect(at, 0, kw * 0.64, h * 0.6); }
+}
 
 // ---------- Frame loop ----------
 
@@ -717,6 +898,7 @@ function frame(ms) {
   prevTime = ms;
   clock += dt;
   if ($('mic').open) $('mic-meter').style.transform = `scaleX(${mic.level})`;
+  if ($('teach').open) $('teach-meter').style.transform = `scaleX(${mic.level})`;
   if (!$('practice').hidden && session) {
     if (mode === 'listen') tickListen(dt);
     else session.tick(dt);
