@@ -29,8 +29,23 @@ export function newCode() {
 
 export const create = (code) => rpc('lab_create', { p_code: code });
 export const join = (code, name, info) => rpc('lab_join', { p_code: code, p_name: name, p_info: info });
-export const poll = (code, device = null, { state = null, level = null, files = null } = {}) =>
-  rpc('lab_poll', { p_code: code, p_device: device, p_state: state, p_level: level, p_files: files });
+// The server's clock, so that every device can say when things happened in the same time. Each poll gives a
+// reading; the one with the quickest answer is the most exact
+const clock = { skew: 0, rtt: Infinity };
+const localMs = () => performance.timeOrigin + performance.now();
+/** Milliseconds on the server's clock at a performance.now() time (default: now). */
+export const serverMs = (perf = performance.now()) => performance.timeOrigin + perf + clock.skew;
+export const clockKnown = () => clock.rtt < Infinity;
+
+export async function poll(code, device = null, { state = null, level = null, files = null } = {}) {
+  const t0 = localMs();
+  const r = await rpc('lab_poll', { p_code: code, p_device: device, p_state: state, p_level: level, p_files: files });
+  const t1 = localMs();
+  // Readings get stale as clocks drift, so an old best one slowly counts for less
+  clock.rtt += 2;
+  if (r?.now && t1 - t0 < clock.rtt) { clock.rtt = t1 - t0; clock.skew = r.now * 1000 - (t0 + t1) / 2; }
+  return r;
+}
 export const setState = (code, state, step, piece) => rpc('lab_set', { p_code: code, p_state: state, p_step: step, p_piece: piece });
 export const leave = (code, device) => rpc('lab_leave', { p_code: code, p_device: device });
 export const end = (code) => rpc('lab_end', { p_code: code });

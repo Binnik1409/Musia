@@ -3,10 +3,10 @@
 import { Detector } from '../js/detector.js';
 import { midiName } from '../js/model.js';
 import { SCRIPTS, notesOf, script } from './scripts.js';
-import { encodeWav } from './wav.js';
+import { encodeWav, withMeta } from './wav.js';
 import * as server from './backend.js';
 
-const VERSION = 'lab 1';
+const VERSION = 'lab 2';
 const $ = (id) => document.getElementById(id);
 const el = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text ?? '', className: cls ?? '' });
 $('version').textContent = VERSION;
@@ -161,6 +161,13 @@ function onMidi({ data: [status, key, vel], timeStamp }) {
   }
 }
 let onCable = () => {};
+
+/** The performance.now() time at which the recording started. */
+function perfAtStart() {
+  if (!ctx || firstFrame === null) return null;
+  const ts = ctx.getOutputTimestamp?.();
+  return ts?.performanceTime ? ts.performanceTime + (firstFrame / ctx.sampleRate - ts.contextTime) * 1000 : performance.now() + (firstFrame / ctx.sampleRate - ctx.currentTime) * 1000;
+}
 
 /** Where a moment (performance.now() time) falls in the recording, in seconds. */
 function secondsAt(perfMs) {
@@ -433,7 +440,9 @@ function stopRecording() {
   chunks.forEach((c, i) => samples.set(c, i * 1024));
   return samples;
 }
+// startedAt: when the recording started on the session's shared clock, so the scorer knows where the piece is
 const metaFor = (piece, mode, started, extra = {}) => ({
+  startedAt: server.clockKnown() && perfAtStart() !== null ? Math.round(server.serverMs(perfAtStart())) : undefined,
   v: 1, lab: VERSION, device: deviceInfo(), profile: { name: profile().name, data: profile().data },
   script: piece, mode, started: started.toISOString(), live: [...live], drift: detector?.drift, cpu: cpu.sound ? +(cpu.work / cpu.sound).toFixed(2) : null, ...extra,
 });
@@ -449,6 +458,13 @@ let guest = null;
 $('guest-go').onclick = async () => {
   const code = $('guest-code').value.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
   if (code.length < 8) { $('guest-status').textContent = 'Type the code shown on the computer.'; return; }
+  // Phones of one kind all guess the same name, and then their recordings can't be told apart
+  if (!localStorage.getItem('musia.lab.device')?.trim()) {
+    $('guest-status').textContent = 'First give this device its own name at the top of the page (step 1), for example “Anna’s iPhone 13”. Then join.';
+    $('device-name').focus();
+    $('device-name').scrollIntoView({ block: 'center' });
+    return;
+  }
   $('guest-go').disabled = true;
   keepAwake(); // while the tap still counts
   try {
@@ -602,6 +618,7 @@ $('host-run').onclick = async () => {
   h.running = true;
   h.stop = false;
   h.mine = [];
+  h.playedAt = [];
   $('host-run').hidden = true;
   $('host-stop').hidden = false;
   try { await runPlan(h, o, PLANS[$('plan').value]); } catch (e) { $('host-status').textContent = `Stopped: ${e.message}`; }
@@ -630,7 +647,9 @@ async function runPlan(h, o, pieces) {
     }
     await pause(1000);
     status(`Playing ${s.name} (${i + 1} of ${pieces.length}). Keep the room quiet.`);
-    const place = sendPiece(o, s, performance.now() + 500);
+    const playPerf = performance.now() + 500;
+    const place = sendPiece(o, s, playPerf);
+    h.playedAt[i] = Math.round(server.serverMs(playPerf));
     const t0 = performance.now(), length = (s.seconds + 1) * 1000;
     while (performance.now() - t0 < length && !h.stop) {
       progress((done + (performance.now() - t0) / 1000) / total);
@@ -684,7 +703,10 @@ async function collect(h, count, status) {
   for (const d of h.devices) for (const path of d.files ?? []) {
     status(`Fetching ${saved.length + 1}: ${d.name}…`);
     try {
-      const buf = await server.download(path);
+      let buf = await server.download(path);
+      // When the laptop played this piece, on the same clock as the phone's start, so it can be lined up exactly
+      const i = +path.split('/').pop().split('-')[0];
+      if (h.playedAt?.[i]) { try { buf = withMeta(buf, { playedAt: h.playedAt[i] }); } catch { /* keep it as it came */ } }
       await keep(`${safe(d.name)}_${path.split('/').pop()}`, buf);
       paths.push(path);
     } catch (e) {
@@ -697,21 +719,27 @@ async function collect(h, count, status) {
   host = null;
   $('host-go').hidden = false;
   status(`${saved.length} recordings saved${dir ? ` in the folder session-${stamp}` : ' to Downloads'}. Scoring them now…`);
-  // A quick score for the summary; the full one is done afterwards on the saved files
+  // A quick score for the summary; the full one is done afterwards on the saved files. The summary is written
+  // after every recording, so closing the page part way still leaves what was scored so far
   const rows = [];
-  for (const [k, f] of saved.entries()) {
-    if (/tuning\.wav$/.test(f.name)) continue;
-    status(`Scoring ${k + 1} of ${saved.length}: ${f.name}…`);
+  const summary = async (note) => {
+    if (!dir) return;
+    const md = ['| Recording | Device | Piece | Notes found | Extra notes | Steps accepted | Wrong per 100 |', '| --- | --- | --- | --- | --- | --- | --- |',
+      ...rows.map((r) => (r.error ? `| ${r.file} | | | could not score: ${r.error} | | | |` : `| ${r.file} | ${r.device} | ${r.script} | ${r.open?.found ?? '–'}% | ${r.open?.extra ?? '–'}% | ${r.guided?.accepted ?? '–'}% | ${r.guided?.wrongPer100 ?? '–'} |`))].join('\n');
+    try {
+      const f = await (await dir.getFileHandle('quick-results.md', { create: true })).createWritable();
+      await f.write(`# Musia Lab session ${stamp}\n\n${note}\n\n${md}\n`);
+      await f.close();
+    } catch { /* the recordings are what matter */ }
+  };
+  const toScore = saved.filter((f) => !/tuning\.wav$/.test(f.name));
+  await summary(`Scoring ${toScore.length} recordings…`);
+  for (const [k, f] of toScore.entries()) {
+    status(`Scoring ${k + 1} of ${toScore.length}: ${f.name}. This can take a few minutes; the recordings are already saved, so you can close the page.`);
     const { result, error } = await work({ name: f.name, buf: f.buf.slice(0), reject: false });
     if (result) { rows.push(result); results.push(result); showResults(); }
     else if (error) rows.push({ file: f.name, error });
-  }
-  if (dir) {
-    const md = ['| Recording | Device | Piece | Notes found | Extra notes | Steps accepted | Wrong per 100 |', '| --- | --- | --- | --- | --- | --- | --- |',
-      ...rows.map((r) => `| ${r.file} | ${r.device} | ${r.script} | ${r.open?.found ?? '–'}% | ${r.open?.extra ?? '–'}% | ${r.guided?.accepted ?? '–'}% | ${r.guided?.wrongPer100 ?? '–'} |`)].join('\n');
-    const f = await (await dir.getFileHandle('quick-results.md', { create: true })).createWritable();
-    await f.write(`# Musia Lab session ${stamp}\n\n${md}\n`);
-    await f.close();
+    await summary(k + 1 < toScore.length ? `Scored ${k + 1} of ${toScore.length} so far.` : 'All scored.');
   }
   status(`Done: ${saved.length} recordings saved${dir ? ` in session-${stamp}` : ''} and scored. Tell Claude, and it will go through them in detail.`);
   document.querySelector('details').open = true;

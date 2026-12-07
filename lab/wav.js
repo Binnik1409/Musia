@@ -46,3 +46,24 @@ export function decodeWav(buf) {
   }
   return { samples, sr, meta };
 }
+
+/** The same lab recording with more facts added to its meta, the sound untouched. */
+export function withMeta(buf, extra) {
+  const v = new DataView(buf);
+  const tag = (p) => String.fromCharCode(v.getUint8(p), v.getUint8(p + 1), v.getUint8(p + 2), v.getUint8(p + 3));
+  let p = 12, meta = null, keep = buf.byteLength;
+  while (p + 8 <= buf.byteLength) {
+    const id = tag(p), size = v.getUint32(p + 4, true);
+    if (id === 'mzia') { meta = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, p + 8, size))); keep = p; break; }
+    p += 8 + size + (size & 1);
+  }
+  const json = new TextEncoder().encode(JSON.stringify({ ...meta, ...extra }));
+  const out = new Uint8Array(keep + 8 + json.length + (json.length & 1));
+  out.set(new Uint8Array(buf, 0, keep));
+  const w = new DataView(out.buffer);
+  out.set([0x6d, 0x7a, 0x69, 0x61], keep); // "mzia"
+  w.setUint32(keep + 4, json.length, true);
+  out.set(json, keep + 8);
+  w.setUint32(4, out.length - 8, true);
+  return out.buffer;
+}

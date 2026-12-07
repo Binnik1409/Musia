@@ -33,15 +33,36 @@ function stepsOf(notes) {
 }
 
 /** Where a script starts in a recording that only listened: the shift that lines up most notes. */
-function align(notes, heard) {
+function align(notes, heard, length = Infinity, hint = null) {
   const bins = new Map();
   for (const h of heard) for (const n of notes) if (n.midi === h.midi) {
     const b = Math.round((h.time - n.on) / 0.02);
     if (b > -50) bins.set(b, (bins.get(b) ?? 0) + 1);
   }
+  // Pieces repeat themselves, so a shift by one repeat can collect as many pairs as the right one. Each heard
+  // note may only stand for one played note, and the best few shifts are compared that way
+  const sums = [...bins.keys()].map((b) => ({ b, sum: bins.get(b) + (bins.get(b - 1) ?? 0) + (bins.get(b + 1) ?? 0) })).sort((x, y) => y.sum - x.sum);
+  // When the devices' clocks say when the piece was played, only shifts near that are tried. Otherwise a shift
+  // that puts the whole piece inside the recording wins over one that is nearly as good but runs off its end
+  const near = (c) => hint === null || Math.abs(c.b * 0.02 - hint) <= 1.2;
+  const tried = sums.filter(near).slice(0, 12);
+  if (!tried.length) return hint === null ? null : align(notes, heard, length, null);
+  for (const c of tried) {
+    const used = new Set();
+    c.shift = c.b * 0.02;
+    c.got = 0;
+    for (const n of notes) {
+      const i = heard.findIndex((h, k) => !used.has(k) && h.midi === n.midi && Math.abs(h.time - n.on - c.shift) <= 0.04);
+      if (i >= 0) { used.add(i); c.got++; }
+    }
+  }
+  const most = Math.max(...tried.map((c) => c.got));
+  const end = Math.max(...notes.map((n) => n.off));
+  const fits = (c) => c.shift >= -0.1 && c.shift + end <= length + 0.5;
+  const rank = (c) => (fits(c) && c.got >= 0.8 * most ? 1e6 : 0) + c.got;
   let best = null;
-  for (const [b, c] of bins) { const sum = c + (bins.get(b - 1) ?? 0) + (bins.get(b + 1) ?? 0); if (!best || sum > best.sum) best = { b, sum }; }
-  return best ? { shift: best.b * 0.02, support: best.sum / notes.length } : null;
+  for (const c of tried) if (!best || rank(c) > rank(best)) best = c;
+  return best ? { shift: best.shift, support: best.got / notes.length } : null;
 }
 
 /** What was really played, in seconds from the start of the recording. */
@@ -53,7 +74,10 @@ export function truthOf(rec, profile) {
   const notes = notesOf(s);
   if (meta.mode === 'play') return { notes: [], steps: meta.steps, source: 'played by you, no cable' };
   const { heard } = run(samples, sr, profile);
-  const a = align(notes, heard);
+  // The laptop and the phone both noted the time on the session's clock: when the piece was played and when
+  // the recording started. That says where the piece is to within the clocks' error and the microphone's delay
+  const hint = meta.playedAt && meta.startedAt ? (meta.playedAt - meta.startedAt) / 1000 : null;
+  const a = align(notes, heard, samples.length / sr, hint);
   if (!a || a.support < 0.2) return { notes: [], source: 'could not line up the piece with the recording' };
   return { notes: notes.map((n) => ({ ...n, on: n.on + a.shift, off: n.off + a.shift })), source: `lined up with the piece (${Math.round(a.support * 100)}% of notes)`, aligned: true };
 }

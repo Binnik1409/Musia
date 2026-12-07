@@ -29,6 +29,8 @@ const HARMONIC = [12, 19, 24, 28, 31, 34, 36];
 const SHORT = 2048, FLUX = 0.3;
 // A chord note that sounds this strongly, relative to recent loudness, after others of the chord were heard
 const SOUNDING = 0.16;
+// How much softer than the sensitivity allows a note that was asked for may be, as long as it is above the room's noise
+const WANT_GATE = 0.25;
 // Following the pitch: measurements needed, and the smallest correction worth making (cents)
 const PITCH_COUNT = 5, PITCH_MOVE = 6, PITCH_MAX = 80;
 
@@ -185,14 +187,18 @@ export class Detector {
     // The room's noise: drops at once to anything quieter, creeps up slowly while there is sound
     this.floor = !this.floor || peak < this.floor ? peak : this.floor * 1.0015;
     const gateLin = Math.max(this.gate, this.floor * 2);
+    // A note that was asked for may be much softer: only the room's noise limits it, not the sensitivity
+    const wantLin = Math.max(this.gate * WANT_GATE, this.floor * 2);
     if (this.checks.length) this.#measurePitch();
 
     // Compressing the spectrum stops one loud partial from dominating
     let total = 0;
     for (let b = 0; b < bins; b++) { mag[b] = b < 4 ? 0 : Math.pow(mag[b], 0.7); total += mag[b]; }
 
-    const gate = Math.pow(gateLin, 0.7);
-    const quiet = Math.pow(peak, 0.7) < gate;
+    const gate = Math.pow(gateLin, 0.7), wantGate = Math.pow(wantLin, 0.7);
+    // Below the sensitivity only the notes asked for are listened for; anything else that soft is the room
+    const soft = Math.pow(peak, 0.7) < gate;
+    const quiet = soft && (!this.expected.size || Math.pow(peak, 0.7) < wantGate);
     if (quiet) act.fill(0);
     else this.#explain(total);
     this.#shortFlux(quiet);
@@ -207,22 +213,22 @@ export class Detector {
     const push = (n) => out.push(n);
 
     for (let k = 0; k < KEYS; k++) {
-      const midi = LOW + k, a = act[k], want = expected.has(midi);
+      const midi = LOW + k, a = act[k], want = expected.has(midi), g = want ? wantGate : soft ? Infinity : gate;
       const since = this.time - lastOnset[k];
-      const jumped = a > gate * 1.2 && rise[k] > this.#threshold(midi, want) * this.loud && a > ref[k] * 1.35;
+      const jumped = a > g * 1.2 && rise[k] > this.#threshold(midi, want) * this.loud && a > ref[k] * 1.35;
       if (jumped && rise[k] > T_CHORD * this.loud) this.riseAt[k] = this.time;
       if (!absorbing && since > 0.1) {
         hold[k] = jumped && !this.#isEcho(k) ? hold[k] + 1 : 0;
         if (hold[k] >= (want ? HOLD_WANT : HOLD_OTHER)) { this.#heard(k, a, push); continue; }
         // Struck again while still ringing: the long spectrum hardly changes, the short one does
-        if (want && since > 0.08 && flux[k] > FLUX && a > gate * 1.2 && a > 0.35 * this.loud && this.#leads(k)) { this.#heard(k, a, push); continue; }
+        if (want && since > 0.08 && flux[k] > FLUX && a > g * 1.2 && a > 0.35 * this.loud && this.#leads(k)) { this.#heard(k, a, push); continue; }
       }
       // The level a new strike has to beat: drops at once, climbs slowly,
       // except while a strike is still swelling
       if (a < ref[k] || absorbing || since < 0.12) ref[k] = since < 0.12 ? Math.max(ref[k], a) : a;
       else if (!hold[k]) ref[k] += (a - ref[k]) * 0.08;
     }
-    if (!absorbing && expected.size > 1 && this.chordAt >= 0) this.#hidden(gate, push);
+    if (!absorbing && expected.size > 1 && this.chordAt >= 0) this.#hidden(wantGate, push);
   }
 
   /** True if no neighbouring key, or key an octave away, explains this part of the sound better. */
