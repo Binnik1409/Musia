@@ -4,6 +4,7 @@ import { Detector } from '../js/detector.js';
 import { midiName } from '../js/model.js';
 import { SCRIPTS, notesOf, script } from './scripts.js';
 import { encodeWav } from './wav.js';
+import * as server from './backend.js';
 
 const VERSION = 'lab 1';
 const $ = (id) => document.getElementById(id);
@@ -147,7 +148,7 @@ $('cable-test').onclick = () => {
 };
 function onMidi({ data: [status, key, vel], timeStamp }) {
   const type = status & 0xf0;
-  const at = secondsAt(timeStamp);
+  const at = recording ? secondsAt(timeStamp) : null;
   if (type === 0x90 && vel > 0) {
     cableRecent.unshift(key);
     cableRecent.length = Math.min(cableRecent.length, 14);
@@ -163,7 +164,7 @@ let onCable = () => {};
 
 /** Where a moment (performance.now() time) falls in the recording, in seconds. */
 function secondsAt(perfMs) {
-  if (!recording || !ctx || firstFrame === null) return null;
+  if (!ctx || firstFrame === null) return null;
   const ts = ctx.getOutputTimestamp?.();
   const ctxTime = ts?.performanceTime ? ts.contextTime + (perfMs - ts.performanceTime) / 1000 : ctx.currentTime + (perfMs - performance.now()) / 1000;
   return +((ctxTime * ctx.sampleRate - firstFrame) / ctx.sampleRate).toFixed(4);
@@ -226,8 +227,13 @@ function tick() {
 
 /** Make the keyboard play the piece over the cable. The truth is what was sent. */
 function playOnKeyboard(s) {
-  const o = output(), start = performance.now() + 1000;
-  run.lead = 1;
+  run.place = sendPiece(output(), s, performance.now() + 1000);
+  say('The keyboard is playing. Keep quiet until it has finished.');
+}
+
+/** Sends a piece to the keyboard, starting at a performance.now() time. Returns a function that gives its notes
+ * in seconds of the recording that is running. */
+function sendPiece(o, s, start) {
   for (const e of s.events) {
     const t = start + e.t * 1000;
     if (e.pedal !== undefined) { o.send([0xb0, 64, e.pedal ? 127 : 0], t); continue; }
@@ -238,8 +244,7 @@ function playOnKeyboard(s) {
     });
   }
   // Placed in the recording once it has started; until then the start isn't known
-  run.place = () => notesOf(s).map((n) => ({ ...n, on: secondsAt(start + n.on * 1000), off: secondsAt(start + n.off * 1000) }));
-  say('The keyboard is playing. Keep quiet until it has finished.');
+  return () => notesOf(s).map((n) => ({ ...n, on: secondsAt(start + n.on * 1000), off: secondsAt(start + n.off * 1000) }));
 }
 
 /** Show the notes one step at a time and wait until they are heard, like Musia does. */
@@ -400,4 +405,314 @@ function showResults() {
   });
   $('results').replaceChildren(tr, ...rows);
   $('details').replaceChildren(...results.filter((r) => r.guided).map((r) => el('p', `${r.file}: by kind ${Object.entries(r.guided.byKind).map(([k, v]) => `${k} ${v}`).join(', ')}${r.guided.missed.length ? `. Missed: ${r.guided.missed.join(', ')}` : ''}`, 'help')));
+}
+
+// ---------- Several devices at once ----------
+// The computer with the cable hosts a session; phones join it with its code. The host tells everyone when a
+// piece starts and stops, plays it on the keyboard, and at the end collects every recording.
+const PLANS = { full: ['tuning', 'quick', 'singles', 'chords', 'speed', 'dynamics', 'pedal'], quick: ['tuning', 'quick'] };
+const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const safe = (x) => x.replace(/[^\w.-]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'device';
+let wake = null;
+async function keepAwake() {
+  try { wake = await navigator.wakeLock?.request('screen'); } catch { /* not allowed */ }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && (guest || host)) keepAwake(); });
+
+function startRecording() {
+  chunks = [];
+  firstFrame = null;
+  live.length = cableLog.length = 0;
+  down.clear();
+  recording = true;
+  return new Date();
+}
+function stopRecording() {
+  recording = false;
+  const samples = new Float32Array(chunks.length * 1024);
+  chunks.forEach((c, i) => samples.set(c, i * 1024));
+  return samples;
+}
+const metaFor = (piece, mode, started, extra = {}) => ({
+  v: 1, lab: VERSION, device: deviceInfo(), profile: { name: profile().name, data: profile().data },
+  script: piece, mode, started: started.toISOString(), live: [...live], drift: detector?.drift, cpu: cpu.sound ? +(cpu.work / cpu.sound).toFixed(2) : null, ...extra,
+});
+
+if (!server.ONLINE) { $('together-off').hidden = false; $('together-on').hidden = true; }
+if (!navigator.requestMIDIAccess) $('host-box').hidden = true;
+const joinCode = new URLSearchParams(location.search).get('join');
+$('guest-code').value = joinCode ?? localStorage.getItem('musia.lab.code') ?? '';
+if (joinCode) $('together').scrollIntoView();
+
+// ----- Guest: a phone that records -----
+let guest = null;
+$('guest-go').onclick = async () => {
+  const code = $('guest-code').value.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (code.length < 8) { $('guest-status').textContent = 'Type the code shown on the computer.'; return; }
+  $('guest-go').disabled = true;
+  keepAwake(); // while the tap still counts
+  try {
+    await startMic();
+    const id = await server.join(code, deviceInfo().name, deviceInfo());
+    localStorage.setItem('musia.lab.code', code);
+    guest = { code, id, step: -1, started: null, piece: null, files: [], queue: [], sending: false, done: false };
+    keepAwake();
+    $('guest-go').hidden = true;
+    $('guest-leave').hidden = false;
+    $('guest-status').textContent = 'Joined. Waiting for the computer to start…';
+    guestLoop(guest);
+  } catch (e) {
+    $('guest-status').textContent = `Couldn’t join: ${e.message}`;
+  }
+  $('guest-go').disabled = false;
+};
+$('guest-leave').onclick = async () => {
+  const g = guest;
+  guest = null;
+  if (recording) stopRecording();
+  $('guest-go').hidden = false;
+  $('guest-leave').hidden = true;
+  $('guest-status').textContent = 'You left the session.';
+  wake?.release?.();
+  try { await server.leave(g.code, g.id); } catch { /* gone already */ }
+};
+
+async function guestLoop(g) {
+  let fails = 0;
+  while (guest === g) {
+    let r;
+    const state = g.step >= 0 && recording ? `recording ${g.step}` : g.queue.length || g.sending ? 'sending' : 'ready';
+    try {
+      r = await server.poll(g.code, g.id, { state, level: detector?.level ?? 0, files: g.files });
+      fails = 0;
+    } catch (e) {
+      if (/No test/.test(e.message)) {
+        const sent = g.files.length && !g.queue.length && !g.sending;
+        $('guest-status').textContent = sent ? `All ${g.files.length} recordings sent. Thank you! You can close this page.` : 'The session has ended.';
+        $('guest-go').hidden = false;
+        $('guest-leave').hidden = true;
+        guest = null;
+        break;
+      }
+      if (++fails > 20) { $('guest-status').textContent = `Lost the connection: ${e.message}`; }
+      await pause(1000);
+      continue;
+    }
+    const s = r.session;
+    if (s.state === 'recording' && s.step !== g.step) {
+      if (recording) finishPiece(g); // missed the stop
+      g.step = s.step;
+      g.piece = s.piece;
+      g.started = startRecording();
+      $('guest-status').textContent = `Recording: ${SCRIPTS[s.piece]?.name ?? s.piece}. Keep quiet.`;
+    } else if ((s.state === 'stop' || s.state === 'done' || s.state === 'waiting') && recording && g.step >= 0) {
+      finishPiece(g);
+    }
+    if (s.state === 'done' && !recording && !g.queue.length && !g.sending) {
+      g.done = true;
+      $('guest-status').textContent = 'All recordings sent. Thank you! You can close this page.';
+    }
+    await pause(700);
+  }
+}
+
+function finishPiece(g) {
+  const samples = stopRecording(), sr = ctx.sampleRate;
+  const name = `${g.step}-${g.piece}.wav`;
+  const path = `${g.code}/${g.id}/${name}`;
+  g.queue.push({ path, name, buf: encodeWav(samples, sr, metaFor(g.piece, 'listen', g.started, { session: g.code })) });
+  $('guest-status').textContent = 'Got it. Waiting for the next piece…';
+  sendQueue(g);
+}
+async function sendQueue(g) {
+  if (g.sending) return;
+  g.sending = true;
+  while (g.queue.length && guest === g) {
+    const item = g.queue[0];
+    try {
+      await server.upload(item.path, item.buf);
+      g.files.push(item.path);
+      g.queue.shift();
+    } catch (e) {
+      $('guest-status').textContent = `Sending failed, trying again: ${e.message}`;
+      await pause(3000);
+    }
+  }
+  g.sending = false;
+}
+
+// ----- Host: the computer with the cable -----
+let host = null;
+$('host-go').onclick = async () => {
+  $('host-go').disabled = true;
+  try {
+    if (!midi) { midi = await navigator.requestMIDIAccess(); midi.onstatechange = showCable; showCable(); }
+    const code = server.newCode();
+    await server.create(code);
+    host = { code, devices: [], running: false, stop: false };
+    $('host-code').textContent = code.replace(/(.{4})/, '$1 ');
+    $('host-link').textContent = `or open ${location.origin}${location.pathname}?join=${code}`;
+    $('host').hidden = false;
+    $('host-go').hidden = true;
+    keepAwake();
+    hostLoop(host);
+  } catch (e) {
+    $('host-status').textContent = `Couldn’t start a session: ${e.message}`;
+    $('host').hidden = false;
+  }
+  $('host-go').disabled = false;
+};
+
+async function hostLoop(h) {
+  while (host === h) {
+    try {
+      const r = await server.poll(h.code);
+      h.devices = r.devices;
+      showDevices(h);
+    } catch { /* try again */ }
+    await pause(800);
+  }
+}
+const active = (h) => h.devices.filter((d) => d.ago < 8);
+function showDevices(h) {
+  const tr = el('tr');
+  tr.append(...['Device', 'Microphone', 'Doing', 'Recordings sent'].map((x) => el('th', x)));
+  const rows = h.devices.map((d) => {
+    const row = el('tr'), lvl = el('span', '', 'lvl'), bar = el('i');
+    bar.style.width = `${Math.round((d.level ?? 0) * 100)}%`;
+    lvl.append(bar);
+    const levelCell = el('td');
+    levelCell.append(lvl);
+    row.append(el('td', d.name), levelCell, el('td', d.ago > 8 ? 'not answering' : d.state), el('td', String(d.files?.length ?? 0)));
+    return row;
+  });
+  $('devices').replaceChildren(tr, ...(rows.length ? rows : [Object.assign(el('tr'), { innerHTML: '<td colspan="4">No devices yet. Join from the phones with the code above.</td>' })]));
+}
+
+let folder = null;
+$('host-run').onclick = async () => {
+  const h = host;
+  if (!h || h.running) return;
+  const o = output();
+  if (!o) { $('host-status').textContent = 'Connect the keyboard with the cable first (step 2).'; return; }
+  if ($('host-mic').checked) { try { await startMic(); } catch (e) { $('host-status').textContent = `This computer’s microphone didn’t start: ${e.message}`; return; } }
+  if (window.showDirectoryPicker && !folder) {
+    try { folder = await showDirectoryPicker({ id: 'musia-lab', mode: 'readwrite', startIn: 'documents' }); } catch { /* use downloads instead */ }
+  }
+  h.running = true;
+  h.stop = false;
+  h.mine = [];
+  $('host-run').hidden = true;
+  $('host-stop').hidden = false;
+  try { await runPlan(h, o, PLANS[$('plan').value]); } catch (e) { $('host-status').textContent = `Stopped: ${e.message}`; }
+  h.running = false;
+  $('host-run').hidden = false;
+  $('host-stop').hidden = true;
+};
+$('host-stop').onclick = () => { if (host) host.stop = true; };
+
+async function runPlan(h, o, pieces) {
+  const total = pieces.reduce((t, id) => t + script(id).seconds + 4, 0);
+  let done = 0;
+  const status = (t) => { $('host-status').textContent = t; };
+  const progress = (x) => { $('host-progress').style.width = `${Math.min(100, x * 100)}%`; };
+  const recordHere = $('host-mic').checked && !!ctx;
+  for (const [i, id] of pieces.entries()) {
+    if (h.stop) break;
+    const s = script(id);
+    await server.setState(h.code, 'recording', i, id);
+    status(`Starting ${s.name} (${i + 1} of ${pieces.length}) on every device…`);
+    const started = recordHere ? startRecording() : null;
+    // Wait until every device has started, but not for one that has stopped answering
+    for (let t = 0; t < 12; t++) {
+      if (active(h).every((d) => d.state === `recording ${i}`)) break;
+      await pause(500);
+    }
+    await pause(1000);
+    status(`Playing ${s.name} (${i + 1} of ${pieces.length}). Keep the room quiet.`);
+    const place = sendPiece(o, s, performance.now() + 500);
+    const t0 = performance.now(), length = (s.seconds + 1) * 1000;
+    while (performance.now() - t0 < length && !h.stop) {
+      progress((done + (performance.now() - t0) / 1000) / total);
+      await pause(200);
+    }
+    if (h.stop) { o.send([0xb0, 123, 0]); o.send([0xb0, 64, 0]); }
+    done += s.seconds + 4;
+    await server.setState(h.code, 'stop', i, id);
+    if (recordHere) {
+      const truth = place().filter((n) => n.on !== null);
+      const samples = stopRecording();
+      h.mine.push({ name: `${i}-${id}.wav`, buf: encodeWav(samples, ctx.sampleRate, metaFor(id, 'self', started, { session: h.code, truth, cable: cableLog.length ? [...cableLog] : undefined })) });
+    }
+    await pause(2500);
+  }
+  await server.setState(h.code, 'done', pieces.length, null);
+  progress(1);
+  await collect(h, pieces.length, status);
+}
+
+/** Wait for every device's recordings, save them all in one folder, take them off the server, and score them. */
+async function collect(h, count, status) {
+  const until = performance.now() + 5 * 60e3;
+  while (performance.now() < until) {
+    const waiting = active(h).filter((d) => (d.files?.length ?? 0) < count);
+    if (!waiting.length) break;
+    status(`Waiting for recordings from ${waiting.map((d) => d.name).join(', ')}…`);
+    await pause(1500);
+  }
+  const stamp = new Date().toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-');
+  const dir = folder ? await folder.getDirectoryHandle(`session-${stamp}`, { create: true }) : null;
+  const saved = [];
+  const keep = async (name, buf) => {
+    if (dir) {
+      const f = await (await dir.getFileHandle(name, { create: true })).createWritable();
+      await f.write(buf);
+      await f.close();
+    } else {
+      const a = el('a');
+      a.href = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+      a.download = `session-${stamp}_${name}`;
+      document.body.append(a);
+      a.click();
+      a.remove();
+    }
+    saved.push({ name, buf });
+  };
+  const here = safe(deviceInfo().name);
+  for (const m of h.mine ?? []) await keep(`${here}_${m.name}`, m.buf);
+  const paths = [];
+  for (const d of h.devices) for (const path of d.files ?? []) {
+    status(`Fetching ${saved.length + 1}: ${d.name}…`);
+    try {
+      const buf = await server.download(path);
+      await keep(`${safe(d.name)}_${path.split('/').pop()}`, buf);
+      paths.push(path);
+    } catch (e) {
+      status(`Couldn’t fetch a recording from ${d.name}: ${e.message}`);
+      await pause(1500);
+    }
+  }
+  try { await server.remove(paths); } catch { /* cleared after a day anyway */ }
+  try { await server.end(h.code); } catch { /* already gone */ }
+  host = null;
+  $('host-go').hidden = false;
+  status(`${saved.length} recordings saved${dir ? ` in the folder session-${stamp}` : ' to Downloads'}. Scoring them now…`);
+  // A quick score for the summary; the full one is done afterwards on the saved files
+  const rows = [];
+  for (const [k, f] of saved.entries()) {
+    if (/tuning\.wav$/.test(f.name)) continue;
+    status(`Scoring ${k + 1} of ${saved.length}: ${f.name}…`);
+    const { result, error } = await work({ name: f.name, buf: f.buf.slice(0), reject: false });
+    if (result) { rows.push(result); results.push(result); showResults(); }
+    else if (error) rows.push({ file: f.name, error });
+  }
+  if (dir) {
+    const md = ['| Recording | Device | Piece | Notes found | Extra notes | Steps accepted | Wrong per 100 |', '| --- | --- | --- | --- | --- | --- | --- |',
+      ...rows.map((r) => `| ${r.file} | ${r.device} | ${r.script} | ${r.open?.found ?? '–'}% | ${r.open?.extra ?? '–'}% | ${r.guided?.accepted ?? '–'}% | ${r.guided?.wrongPer100 ?? '–'} |`)].join('\n');
+    const f = await (await dir.getFileHandle('quick-results.md', { create: true })).createWritable();
+    await f.write(`# Musia Lab session ${stamp}\n\n${md}\n`);
+    await f.close();
+  }
+  status(`Done: ${saved.length} recordings saved${dir ? ` in session-${stamp}` : ''} and scored. Tell Claude, and it will go through them in detail.`);
+  document.querySelector('details').open = true;
 }

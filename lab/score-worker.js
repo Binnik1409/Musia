@@ -2,7 +2,7 @@
 import { decodeWav } from './wav.js';
 import { learn, score } from './score.js';
 
-onmessage = ({ data: { id, name, buf, profile, learnFrom } }) => {
+onmessage = ({ data: { id, name, buf, profile, learnFrom, reject = true } }) => {
   try {
     if (learnFrom) {
       const p = learn({ ...decodeWav(learnFrom), name });
@@ -10,7 +10,7 @@ onmessage = ({ data: { id, name, buf, profile, learnFrom } }) => {
       return;
     }
     const rec = { ...decodeWav(buf), name };
-    postMessage({ id, result: score(rec, profile ? { profile } : {}) });
+    postMessage({ id, result: score(rec, { ...(profile ? { profile } : {}), reject }) });
   } catch (e) {
     postMessage({ id, error: e.message });
   }

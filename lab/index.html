@@ -39,6 +39,10 @@
   .good { color: var(--good); } .bad { color: var(--bad); }
   .scroll { overflow-x: auto; }
   code { font-size: 13px; }
+  .code { font-size: 26px; letter-spacing: 2px; font-family: ui-monospace, monospace; }
+  details > summary { cursor: pointer; color: var(--soft); margin: 16px 4px; }
+  .lvl { display: inline-block; width: 60px; height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; vertical-align: middle; }
+  .lvl i { display: block; height: 100%; background: var(--good); }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -69,8 +73,44 @@
     <div class="notes" id="cable-heard"></div>
   </section>
 
+  <section id="together">
+    <h2>3. Test with all your devices at once</h2>
+    <p class="help" id="together-off" hidden>Testing with several devices isn’t switched on yet: it needs the lab’s online project (lab/config.js).</p>
+    <div id="together-on">
+      <div id="host-box">
+        <p class="help">On the computer with the keyboard cable: start a session. The other devices join with its code, then this computer makes the keyboard play and every device records at once. At the end the recordings come here, are saved in a folder you choose and are scored.</p>
+        <div class="row"><button id="host-go" class="go">Start a session on this computer</button></div>
+        <div id="host" hidden>
+          <p>Code for the other devices: <strong class="code" id="host-code"></strong> <span class="help" id="host-link"></span></p>
+          <div class="row">
+            <select id="plan" aria-label="What to test">
+              <option value="full">Full test: tuning notes and every piece (about 7 minutes)</option>
+              <option value="quick">Short test: tuning notes and the quick check (about 2 minutes)</option>
+            </select>
+            <label><input type="checkbox" id="host-mic"> Also record with this computer’s microphone</label>
+          </div>
+          <div class="scroll"><table id="devices"></table></div>
+          <div class="row"><button id="host-run" class="go">Run the test</button><button id="host-stop" hidden>Stop</button></div>
+          <div class="progress"><i id="host-progress"></i></div>
+          <p id="host-status" aria-live="polite"></p>
+        </div>
+      </div>
+      <div id="guest-box">
+        <p class="help">On every phone and tablet: name the device in step 1, put it where you practise, type the code from the computer and join. Keep the screen on and this page open until it says it is done.</p>
+        <div class="row">
+          <input id="guest-code" type="text" placeholder="Code from the computer" autocomplete="off" autocapitalize="off" spellcheck="false" size="16">
+          <button id="guest-go" class="go">Join as microphone</button>
+          <button id="guest-leave" hidden>Leave</button>
+        </div>
+        <p class="big" id="guest-status" aria-live="polite"></p>
+      </div>
+    </div>
+  </section>
+
+  <details>
+    <summary>More tools: single tests and scoring</summary>
   <section>
-    <h2>3. Run a test</h2>
+    <h2>4. Run a single test</h2>
     <div class="row">
       <select id="piece" aria-label="Test piece"></select>
     </div>
@@ -102,7 +142,7 @@
   </section>
 
   <section>
-    <h2>4. Results</h2>
+    <h2>5. Results</h2>
     <p class="help">Choose recordings from any device to play them back through the current listening and compare. Scoring takes about half a minute per minute of sound.</p>
     <div class="row">
       <input id="files" type="file" accept=".wav,audio/wav" multiple>
@@ -114,6 +154,7 @@
     <div class="scroll"><table id="results"></table></div>
     <div id="details"></div>
   </section>
+  </details>
 </main>
 <script type="module" src="lab.js"></script>
 </body>
