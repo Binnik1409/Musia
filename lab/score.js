@@ -106,8 +106,9 @@ export function scoreGuided(rec, notes, profile, { change, fixed = false } = {})
       }
     }
     if (i < 0 && t >= steps[0].on - 0.15) ask(0, t, d);
-    // The player didn't wait (the computer never does): move on when the next step begins
-    else if (i >= 0 && i + 1 < steps.length && t >= steps[i + 1].on - (fixed ? 0.15 : -0.3) && (fixed || accepted[i] === null)) ask(i + 1, t, d);
+    // The computer never waits: when the next step is about to be played and this one wasn't heard, it counts
+    // as missed and the next one is asked for, as a player would move on after repeating it
+    else if (i >= 0 && i + 1 < steps.length && t >= steps[i + 1].on - 0.15) ask(i + 1, t, d);
   });
   void heard;
   // When asking for other notes, leave out steps where those are what the player plays just before or after
