@@ -9,7 +9,7 @@ export const LESSON = [
   { midis: [60] }, { midis: [67], from: 60 }, { midis: [72], from: 67 }, { midis: [79], from: 72 }, { midis: [84], from: 79 },
   { midis: [55], from: 60, back: true }, { midis: [48], from: 55 }, { midis: [43], from: 48 }, { midis: [36], from: 43 },
   { midis: [60], soft: true },
-  { midis: [60, 64, 67] }, { midis: [55, 59, 62] }, { midis: [48, 60, 64, 67] },
+  { midis: [60, 64, 67] }, { midis: [55, 59, 62] }, { midis: [57, 60, 64] }, { midis: [60, 64, 67, 72] }, { midis: [48, 60, 64, 67] },
 ];
 const EASE = [1, 0.8, 0.65]; // how lenient to be with chords, strictest first
 
@@ -37,6 +37,7 @@ export class Teacher {
     this.tape = []; // the last moments of sound, to check chords with
     this.softest = null;
     this.ease = 1;
+    this.heard = []; // the sound of every step that was accepted, to check the result with
   }
 
   get task() { return this.lesson[this.index]; }
@@ -108,6 +109,7 @@ export class Teacher {
       for (let b = 0; b < mag.length; b++) this.sound[b] += (mag[b] - this.sound[b]) / this.frames;
       if (passed > (this.#chord ? 0.7 : 0.5)) {
         this.problem = this.#chord ? this.#hearChord() : this.#hearNote();
+        if (!this.problem && !this.task.soft) this.heard.push({ midis: this.task.midis, tape: [...this.tape] });
         this.tries++;
         this.held = this.peak;
         this.recent = [];
@@ -144,8 +146,8 @@ export class Teacher {
     if (!profile) return null;
     for (const ease of EASE) {
       if (ease > this.ease) continue;
-      const d = new Detector(this.sr, { ...profile, ease });
-      d.expected = new Set(this.task.midis);
+      const d = new Detector(this.sr, { ...profile, ease, follow: false });
+      d.expect(this.task.midis);
       const heard = new Set();
       for (const part of this.tape) for (const n of d.process(part)) heard.add(n.midi);
       if (this.task.midis.every((m) => heard.has(m))) { this.ease = ease; return null; }
@@ -158,19 +160,33 @@ export class Teacher {
     return cents[cents.length >> 1];
   }
 
+  /** Plays back every accepted step to the listening as it would be with this tuning: { heard, total, missed }. */
+  check(profile = this.result()) {
+    const missed = [];
+    for (const { midis, tape } of this.heard) {
+      const d = new Detector(this.sr, { ...profile, follow: false }), got = new Set();
+      d.expect(midis);
+      for (const part of tape) for (const n of d.process(part)) got.add(n.midi);
+      if (!midis.every((m) => got.has(m))) missed.push(midis);
+    }
+    return { heard: this.heard.length - missed.length, total: this.heard.length, missed };
+  }
+
   /** What was learned, ready to be stored and given to the Detector. */
   result() {
     const { notes } = this;
     if (notes.length < 4) return null;
     const offset = this.#tune();
-    // Ignore sounds well below the softest playing, and the noise of the room
+    // Ignore sounds well below the softest playing. The room's noise is left out on purpose: it changes from day
+    // to day, and the listening follows it by itself while you play
     const soft = Math.min(this.softest ?? Infinity, ...notes.map((n) => n.peak * 0.3));
-    const gate = Math.max(this.noisePeak * 2, soft * 0.2);
+    const gate = soft * 0.2;
     const round = (x, d) => +x.toPrecision(d);
     return {
       a4: Math.round(440 * 2 ** (offset / 1200) * 10) / 10,
       sensitivity: Math.round(20 * Math.min(1, Math.max(0, Math.log(gate / 0.02) / Math.log(0.02)))) / 20,
       ease: this.ease,
+      made: { sr: this.sr, at: new Date().toISOString().slice(0, 10) },
       notes: notes.map((n) => ({
         midi: n.midi, cents: round(n.cents - offset, 3), stiff: round(n.stiff, 3), off: n.off.map((x) => round(x, 3)), amps: n.amps.map((a) => round(a, 3)),
       })).sort((a, b) => a.midi - b.midi),

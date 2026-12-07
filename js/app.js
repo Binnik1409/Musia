@@ -1338,6 +1338,7 @@ const count = (n, word) => `${['no', 'one', 'two', 'three', 'four', 'five', 'six
 /** How to find the keys, for someone who doesn't know their names. */
 function directions({ midis, from, soft, back }) {
   if (soft) return ['Now very softly', 'Play the blue key in the middle again, as softly as you ever would.'];
+  if (midis.length > 3 && Math.max(...midis) - Math.min(...midis) <= 12) return ['Four keys at once', 'Press the four blue keys together and hold them. Use both hands if that is easier.'];
   if (midis.length > 3) return ['Both hands together', 'Left hand: the blue key on the left. Right hand: the three on the right. Press all four at once and hold them.'];
   if (midis.length > 1) return ['Three keys at once', 'Press the three blue keys together and hold them.'];
   if (from === undefined) return ['Start in the middle', 'Find the two black keys closest to the middle of your keyboard. Press the white key just to the left of them, and hold it for a second.'];
@@ -1364,7 +1365,7 @@ function showLesson(problem = '') {
   $('teach-go').hidden = playing || state === 'quiet';
   const put = (title, text) => { $('teach-title').textContent = title; $('teach-text').textContent = text; };
   if (state === 'intro') {
-    put('Tune Musia to your keyboard', problem || 'Musia shows you which keys to press and learns how your piano sounds. You don’t need to know any notes. It takes about a minute. Put the phone where it usually stands when you play.');
+    put('Tune Musia to your keyboard', problem || 'Musia shows you which keys to press and learns how your piano sounds. You don’t need to know any notes. It takes about a minute. Do it in a quiet room, with the phone where it usually stands when you play. Later, while you practise, Musia adapts to the noise around you by itself.');
     $('teach-go').textContent = problem ? 'Try again' : 'Let’s go';
     $('teach-go').onclick = beginLesson;
   } else if (state === 'quiet') {
@@ -1380,13 +1381,18 @@ function showLesson(problem = '') {
     $('teach-keys').setAttribute('aria-label', `Keyboard with ${task.midis.map((m) => midiName(m)).join(', ')} marked`);
     drawKeys(task, state === 'release' && !lesson.problem);
   } else if (learned) {
-    put('Your piano is tuned', 'Give it a name. If your keyboard has several piano sounds, you can tune each one and switch between them under My keyboard.');
+    const check = lesson.check(learned);
+    const how = !check.total ? '' : check.heard === check.total ? `Musia played back all ${check.total} of your test sounds and heard every one. `
+      : check.heard >= check.total * 0.8 ? `Musia played back your ${check.total} test sounds and heard ${check.heard}. That is good enough to practise. `
+      : `Musia played back your ${check.total} test sounds and heard only ${check.heard}. Try again with the phone closer to the speakers, or with less reverb on the keyboard. `;
+    put('Your piano is tuned', `${how}Give it a name. If your keyboard has several piano sounds, you can tune each one and switch between them under My keyboard.`);
     $('sound-name').value = retuning?.name ?? (settings.sounds.length ? `Piano ${settings.sounds.length + 1}` : 'My piano');
     $('teach-go').textContent = 'Save';
     $('teach-go').onclick = () => {
       const name = $('sound-name').value.trim() || 'My piano';
       const old = retuning && settings.sounds.find((s) => s.id === retuning.id);
       const id = old?.id ?? 's' + Date.now().toString(36);
+      learned.made = { ...learned.made, device: navigator.userAgent, check: `${check.heard}/${check.total}` };
       if (old) Object.assign(old, { name, ...learned });
       else settings.sounds.push({ id, name, ...learned });
       settings.sound = id;

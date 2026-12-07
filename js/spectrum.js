@@ -3,9 +3,11 @@ export const N = 8192;
 export const MAX_HZ = 5200;
 
 export class Spectrum {
-  constructor(sampleRate) {
+  /** size: samples per spectrum, a power of two. The default is the long one the listening is built on. */
+  constructor(sampleRate, size = N) {
+    const N = (this.n = size);
     this.sr = sampleRate;
-    this.bins = Math.ceil((MAX_HZ * N) / sampleRate);
+    this.bins = Math.min(N / 2, Math.ceil((MAX_HZ * N) / sampleRate));
     this.mag = new Float64Array(this.bins);
     // A lopsided window: its peak sits near the newest samples, which halves the delay
     this.win = new Float64Array(N);
@@ -27,10 +29,12 @@ export class Spectrum {
     this.im = new Float64Array(N);
   }
 
-  /** ring holds the last N samples, the oldest of them at index start. The result is in this.mag. */
+  /** ring holds the latest samples, the oldest of them at index start; its length is a power of two of at least
+   * this spectrum's size, and the newest samples are used. The result is in this.mag. */
   read(ring, start) {
-    const { re, im, rev, cos, sin, win, mag, bins } = this;
-    for (let i = 0; i < N; i++) re[rev[i]] = ring[(start + i) & (N - 1)] * win[i];
+    const { re, im, rev, cos, sin, win, mag, bins, n: N } = this;
+    const mask = ring.length - 1, from = start + ring.length - N;
+    for (let i = 0; i < N; i++) re[rev[i]] = ring[(from + i) & mask] * win[i];
     im.fill(0);
     for (let size = 2; size <= N; size *= 2) {
       const half = size / 2, step = N / size;
@@ -49,7 +53,7 @@ export class Spectrum {
 
   /** Shape of one pure tone in the spectrum: R bins either side, Q samples per bin. */
   tone() {
-    const R = 5, Q = 16;
+    const R = 5, Q = 16, N = this.n;
     const shape = new Float64Array(2 * R * Q + 1);
     for (let i = 0; i < shape.length; i++) {
       const w = (2 * Math.PI * (i / Q - R)) / N;

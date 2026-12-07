@@ -30,8 +30,7 @@ function trial(profile, room, sr, steps, wrong) {
       close();
       step = now;
       heard = new Set();
-      d.expected = new Set(steps[step]);
-      d.absorb();
+      d.expect(steps[step]);
     }
     for (const n of d.process(buf.subarray(p, p + 1024))) if (heard) { if (d.expected.has(n.midi)) heard.add(n.midi); else fuss++; }
   }

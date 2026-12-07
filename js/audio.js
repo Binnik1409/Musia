@@ -65,10 +65,11 @@ export class Mic {
   }
 
   expect(midis) {
-    if (!this.detector) return;
-    this.detector.expected = new Set(midis);
-    this.detector.absorb();
+    this.detector?.expect(midis);
   }
+
+  /** What the browser says about the microphone it gave us. */
+  get track() { return this.stream?.getAudioTracks()[0]; }
 
   stop() {
     this.token = null;

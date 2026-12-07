@@ -62,13 +62,24 @@ Members can share songs with each other. It needs a [Supabase](https://supabase.
 
 To share a song, a member has to say why it is free to share. Others see it marked as *Community* and can report it. Admins invite people and remove songs.
 
+## Musia Lab (for testing the listening)
+
+`lab/` is a separate page, at https://binnik1409.github.io/Musia/lab/, for measuring how well Musia hears on different phones, computers, keyboards and rooms. It doesn't change the app; it only reads the keyboard profiles the app saved on the same device.
+
+- **This device** shows what the browser does with the microphone (echo cancelling, automatic volume, sample rate, delay), how much work the listening takes, the room's noise and the notes heard.
+- **Keyboard cable** (Chrome or Edge on a computer): logs exactly which keys are pressed, and can make the keyboard play the test pieces by itself.
+- **Run a test** records a test piece in one of three ways: the keyboard plays it over the cable, you play it, or the device only records while another device makes the keyboard play.
+- **Results** plays recordings from any device back through the current listening and scores them. `node tools/score.mjs <folder>` does the same on a computer.
+
+Recordings are ordinary WAV files with an extra `mzia` chunk that holds what was played and heard (`lab/wav.js`). The test pieces are in `lab/scripts.js`.
+
 ## For developers
 
 Plain HTML, CSS and JavaScript with no build step.
 
 - `python tests/serve.py`, then open http://localhost:8123 (tests at `/tests/tests.html`)
 - `js/library.js` holds the built-in pieces in a short text notation, described in `js/model.js`
-- `tests/bench.html` measures the listening on simulated instruments; run it after changing `js/detector.js`, `js/instrument.js` or `js/lesson.js`
+- `tests/bench.html` measures the listening on simulated instruments, and Musia Lab on real ones; run it after changing `js/detector.js`, `js/instrument.js` or `js/lesson.js`
 - `tests/songs.html` measures how well chords are found in made-up songs
 - `tests/fake-mic.js` lets you try the app without a piano
 - `songs.json`, the list of online songs, is made by `tools/make-songs.py`

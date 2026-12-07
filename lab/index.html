@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Musia Lab</title>
+<link rel="icon" href="../icons/icon-192.png">
+<style>
+  :root { color-scheme: light dark; --bg: #f6f4ef; --card: #fff; --ink: #1d1b18; --soft: #6b665d; --line: #e3ded4; --accent: #2f6fd6; --good: #23864a; --bad: #c0392b; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #16150f; --card: #22211b; --ink: #f1ede4; --soft: #a39d90; --line: #38362d; --accent: #6b9ff0; --good: #4cbb78; --bad: #ec6b5c; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 system-ui, -apple-system, sans-serif; padding: env(safe-area-inset-top) 0 40px; }
+  header { display: flex; align-items: baseline; gap: 12px; padding: 16px 16px 4px; max-width: 860px; margin: auto; }
+  header h1 { margin: 0; font-size: 22px; }
+  header a { color: var(--accent); margin-left: auto; font-size: 14px; }
+  main { max-width: 860px; margin: auto; padding: 0 12px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; margin: 12px 0; }
+  h2 { font-size: 17px; margin: 0 0 8px; }
+  p.help { color: var(--soft); font-size: 14px; margin: 4px 0 10px; }
+  button, select, input[type=text] { font: inherit; border-radius: 10px; border: 1px solid var(--line); padding: 8px 12px; background: var(--bg); color: var(--ink); }
+  button { cursor: pointer; }
+  button.go { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button:disabled { opacity: .5; cursor: default; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+  .row label { display: flex; gap: 6px; align-items: center; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  td, th { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--soft); font-weight: 500; }
+  .meter { height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; }
+  .meter i { display: block; height: 100%; width: 100%; background: var(--good); transform-origin: left; transform: scaleX(0); }
+  .notes { display: flex; flex-wrap: wrap; gap: 6px; min-height: 32px; margin-top: 8px; }
+  .notes span { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 2px 8px; font-variant-numeric: tabular-nums; }
+  .notes span.new { border-color: var(--accent); }
+  .big { font-size: 30px; font-weight: 700; text-align: center; margin: 8px 0; }
+  canvas { width: 100%; height: 90px; display: block; }
+  .progress { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin: 8px 0; }
+  .progress i { display: block; height: 100%; width: 0; background: var(--accent); }
+  .good { color: var(--good); } .bad { color: var(--bad); }
+  .scroll { overflow-x: auto; }
+  code { font-size: 13px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header><h1>Musia Lab</h1><span id="version" class="help"></span><a href="../">Back to Musia</a></header>
+<main>
+  <section>
+    <h2>1. This device</h2>
+    <p class="help">Give this phone or computer a name, so its recordings can be told apart. Then start the microphone.</p>
+    <div class="row">
+      <input id="device-name" type="text" placeholder="For example: iPhone 15, Safari" size="28">
+      <select id="profile" aria-label="Keyboard profile"></select>
+      <button id="mic-go" class="go">Start microphone</button>
+    </div>
+    <div class="meter" aria-hidden="true"><i id="meter"></i></div>
+    <div class="notes" id="heard" aria-live="polite"></div>
+    <div class="scroll"><table id="info"></table></div>
+  </section>
+
+  <section>
+    <h2>2. Keyboard cable</h2>
+    <p class="help" id="cable-help">On a computer with Chrome or Edge, connect the keyboard with its USB cable. The lab then knows exactly which keys were pressed, and can make the keyboard play the test pieces by itself.</p>
+    <div class="row">
+      <button id="cable-go">Connect keyboard</button>
+      <select id="cable-out" hidden aria-label="Keyboard to play on"></select>
+      <button id="cable-test" hidden>Play a test chord</button>
+    </div>
+    <div class="notes" id="cable-heard"></div>
+  </section>
+
+  <section>
+    <h2>3. Run a test</h2>
+    <div class="row">
+      <select id="piece" aria-label="Test piece"></select>
+    </div>
+    <p class="help" id="piece-about"></p>
+    <div class="row" role="radiogroup" aria-label="Who plays">
+      <label><input type="radio" name="mode" value="self"> The keyboard plays it (cable)</label>
+      <label><input type="radio" name="mode" value="play" checked> I play it</label>
+      <label><input type="radio" name="mode" value="listen"> Only record</label>
+    </div>
+    <p class="help" id="mode-help"></p>
+    <div class="row">
+      <button id="run" class="go">Start the test</button>
+      <button id="stop" hidden>Stop</button>
+      <button id="skip" hidden>Skip this step</button>
+    </div>
+    <div class="progress"><i id="progress"></i></div>
+    <div id="play-box" hidden>
+      <div class="big" id="play-names"></div>
+      <canvas id="play-keys"></canvas>
+    </div>
+    <div id="done-box" hidden>
+      <p id="done-text"></p>
+      <div class="row">
+        <button id="save" class="go">Save recording</button>
+        <button id="share" hidden>Share recording</button>
+        <button id="score-now">Score it now</button>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>4. Results</h2>
+    <p class="help">Choose recordings from any device to play them back through the current listening and compare. Scoring takes about half a minute per minute of sound.</p>
+    <div class="row">
+      <input id="files" type="file" accept=".wav,audio/wav" multiple>
+      <select id="score-profile" aria-label="Profile to score with"></select>
+      <input id="learn-file" type="file" accept=".wav,audio/wav" hidden>
+      <button id="learn">Learn a profile from a “Tuning notes” recording</button>
+    </div>
+    <p class="help" id="score-status"></p>
+    <div class="scroll"><table id="results"></table></div>
+    <div id="details"></div>
+  </section>
+</main>
+<script type="module" src="lab.js"></script>
+</body>
+</html>

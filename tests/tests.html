@@ -17,6 +17,9 @@ import { Recording, findChords } from '../js/chords.js';
 import { catalogue } from '../js/songs.js';
 import { clean } from '../js/community.js';
 import { setFingers } from '../js/fingers.js';
+import { encodeWav, decodeWav } from '../lab/wav.js';
+import { script, notesOf } from '../lab/scripts.js';
+import { scoreGuided } from '../lab/score.js';
 
 const out = [];
 async function test(name, fn) {
@@ -256,6 +259,51 @@ await test('suggests fingers that a hand can manage', () => {
       again.set(k, n.midi);
     }
   }
+});
+
+/** Plays steps of notes in a simulated room and asks for each one a moment before (or after) it is played. */
+function listen(name, steps, { gap = 0.7, a4 = 440, late = 0, seed = 9 } = {}) {
+  const sr = 48000, room = studio(name, sr, seed, { a4 });
+  const buf = room.record(steps.map((midis, i) => ({ t: 0.4 + i * gap, midis, dur: gap * 0.6, loud: 0.05 })), 0.8 + steps.length * gap);
+  const d = new Detector(sr), heard = steps.map(() => new Set());
+  let step = -1;
+  for (let p = 0; p + 1024 <= buf.length; p += 1024) {
+    const now = Math.floor((p / sr - 0.4 + Math.min(0.15, gap / 3) - late) / gap);
+    if (now !== step && now >= 0 && now < steps.length) { step = now; d.expect(steps[step]); }
+    for (const n of d.process(buf.subarray(p, p + 1024))) if (step >= 0 && steps[step].includes(n.midi)) heard[step].add(n.midi);
+  }
+  return { ok: steps.filter((s, i) => s.every((m) => heard[i].has(m))).length, d };
+}
+
+await test('hears the same key struck again quickly', () => {
+  const { ok } = listen('Grand piano', Array.from({ length: 10 }, () => [64]), { gap: 0.3 });
+  if (ok < 9) throw new Error(`heard ${ok} of 10`);
+});
+
+await test('follows a keyboard that is out of tune', () => {
+  const notes = [60, 67, 72, 55, 64, 48, 76, 59, 62, 69, 57, 65].map((m) => [m]);
+  const { ok, d } = listen('Grand piano', [...notes, ...notes], { a4: 452 });
+  if (ok < 22 || Math.abs(d.drift - 47) > 10) throw new Error(`heard ${ok} of 24, drift ${d.drift.toFixed(0)} cents`);
+});
+
+await test('accepts chord notes struck just before they were asked for', () => {
+  const chords = [[60, 64, 67], [57, 60, 64], [53, 57, 60], [55, 59, 62], [48, 52, 55], [62, 65, 69]];
+  const { ok } = listen('Grand piano', chords, { gap: 1, late: 0.12 });
+  if (ok < 6) throw new Error(`heard ${ok} of 6`);
+});
+
+await test('lab recordings keep their sound and what was played', () => {
+  const samples = new Float32Array(4800).map((_, i) => Math.sin(i / 7) * 0.003);
+  const { samples: back, sr, meta } = decodeWav(encodeWav(samples, 48000, { script: 'quick', truth: [{ midi: 60, on: 1 }] }));
+  eq([sr, back.length, meta.script, meta.truth[0].midi], [48000, 4800, 'quick', 60]);
+  if (Math.max(...back.map((v, i) => Math.abs(v - samples[i]))) > 1e-6) throw new Error('sound changed');
+});
+
+await test('the lab scores a recording of a test piece', () => {
+  const sr = 48000, s = script('quick'), notes = notesOf(s).filter((n) => n.on < 20), room = studio('Grand piano', sr, 4);
+  const samples = room.record(notes.map((n) => ({ t: n.on, midis: [n.midi], dur: n.off - n.on, loud: 0.05 })), 21);
+  const r = scoreGuided({ samples, sr, meta: {} }, notes, {});
+  if (r.accepted < 95) throw new Error(JSON.stringify(r));
 });
 
 const failed = out.filter((x) => !x).length;
