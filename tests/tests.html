@@ -163,13 +163,31 @@ await test('reads compressed .mxl', async () => {
   checkXml(await importFile('a.mxl', await new Blob([local, name, packed, dir, name, end]).arrayBuffer()));
 });
 
+await test('reads ABC notation with two voices, repeats and triplets', async () => {
+  const abc = 'X:1\nT:Tune\nM:3/4\nL:1/8\nK:G\nV:1\n|: G2 AB c2 | (3cBA G2 F2 :|\nV:2 clef=bass\n|: G,,6 | D,6 :|\n';
+  const s = await importFile('a.abc', bytes(abc));
+  eq([s.title, s.measures.length], ['Tune', 4]);
+  eq(s.notes.filter((n) => n.hand === 'R' && n.start < 144).map((n) => n.dur), [48, 24, 24, 48]);
+  eq(s.notes.find((n) => n.step === 'F').alter, 1, 'key of G');
+  eq(s.notes.filter((n) => n.hand === 'L').length, 4);
+});
+
+await test('reads MuseScore files', async () => {
+  const x = '<museScore version="4.20"><Score><Division>480</Division><metaTag name="workTitle">M</metaTag><Part><Staff id="1"/><Staff id="2"/></Part>'
+    + '<Staff id="1"><Measure><voice><TimeSig><sigN>2</sigN><sigD>4</sigD></TimeSig><Chord><durationType>quarter</durationType><dots>1</dots><Note><pitch>61</pitch><tpc>21</tpc></Note></Chord><Chord><durationType>eighth</durationType><Note><pitch>63</pitch><tpc>11</tpc></Note></Chord></voice></Measure></Staff>'
+    + '<Staff id="2"><Measure><voice><Rest><durationType>measure</durationType><duration>2/4</duration></Rest></voice></Measure></Staff></Score></museScore>';
+  const s = await importFile('a.mscx', bytes(x));
+  eq(s.notes.map((n) => [n.step, n.alter, n.oct, n.dur, n.hand]), [['C', 1, 4, 72, 'R'], ['E', -1, 4, 24, 'R']]);
+  eq(s.measures[0].len, 96);
+});
+
 await test('refuses other files with a clear message', async () => {
   let msg = '';
   await importFile('x.pdf', bytes('%PDF-1.4')).catch((e) => (msg = e.message));
   if (!msg.includes('PDF')) throw new Error('message was: ' + msg);
   if (!isPdf(bytes('%PDF-1.4')) || isPdf(bytes('')) || isPdf(bytes('MThd'))) throw new Error('PDF files not recognised');
   await importFile('x.txt', bytes('hello')).catch((e) => (msg = e.message));
-  if (!msg.includes('.mid')) throw new Error('message was: ' + msg);
+  if (!msg.includes('MIDI')) throw new Error('message was: ' + msg);
 });
 
 // A plain synthetic piano: decaying overtones

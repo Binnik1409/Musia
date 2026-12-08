@@ -10,6 +10,7 @@ import { CHORDS, Recording, chordScore, findChords } from './chords.js';
 import { FEATURES } from './features.js';
 import * as cloud from './cloud.js';
 import { catalogue, download, matches, plain } from './songs.js';
+import { isPicture, picturesToPdf } from './pictures.js';
 import { SheetView } from './sheet.js';
 import { FallingView } from './falling.js';
 import { setFingers } from './fingers.js';
@@ -491,7 +492,7 @@ function listMine() {
   const items = entries().filter(pick[0]).sort((a, b) => pick[1](b) - pick[1](a)).map(itemFromEntry);
   showEdit(items.length);
   if (!items.length) {
-    empty({ history: 'Music you play shows up here.', liked: 'Tap the heart on music you like, and find it here.', uploads: 'Upload sheet music as PDF, MusicXML or MIDI, and it is kept here.' }[mineView],
+    empty({ history: 'Music you play shows up here.', liked: 'Tap the heart on music you like, and find it here.', uploads: 'Upload sheet music as PDF, MusicXML, MIDI or photos, and it is kept here.' }[mineView],
       mineView === 'uploads' ? 'Upload music' : 'Browse music', () => (mineView === 'uploads' ? $('file').click() : openTab('browse')));
   } else rows(items);
   pausedWays();
@@ -656,10 +657,23 @@ $('stats-go').onclick = () => openSong(statsOf);
 
 $('upload').onclick = () => $('file').click();
 $('file').onchange = async (e) => {
-  const [f] = e.target.files;
+  const files = [...e.target.files];
+  const [f] = files;
   e.target.value = '';
   if (!f) return;
   try {
+    // Pictures, one or more pages: kept as a PDF to look at
+    if (files.every(isPicture)) {
+      $('reading-text').textContent = files.length > 1 ? `${files.length} pictures` : f.name;
+      $('reading-meter').style.transform = 'scaleX(0)';
+      $('reading').showModal();
+      let data;
+      try { data = await picturesToPdf(files); } finally { $('reading').close(); }
+      if (data.byteLength > 10 * 1024 * 1024) throw new Error('These pictures are too large together. Upload fewer pages at a time.');
+      toast(`Musia shows ${files.length > 1 ? 'these pictures' : 'this picture'} as sheet music, but can’t read notes from pictures, so it doesn’t listen along.`, 6000);
+      return openAdd({ file: files.length > 1 ? `${f.name} and ${files.length - 1} more` : f.name, score: null, data, name: f.name });
+    }
+    if (files.length > 1) toast('Only the first file is added. Several files at once work for pictures, as the pages of one piece.', 5000);
     const data = await f.arrayBuffer();
     const read = isPdf(data) ? await readPdf(f.name, data) : { score: await importFile(f.name, data), data: null };
     openAdd({ file: f.name, ...read });
@@ -669,8 +683,8 @@ $('file').onchange = async (e) => {
 };
 
 /** The window for naming new music, choosing its sound and whether to share it. Also used to change it later. */
-function openAdd({ it = null, file = '', score: sc = null, data = null }) {
-  const fromFile = file.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim();
+function openAdd({ it = null, file = '', score: sc = null, data = null, name = file }) {
+  const fromFile = name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim();
   const shared = !!(it?.community || (it && progressFor(it.id).community));
   let sound = it ? soundFor(it.id, null) : sc?.sound ?? 'grand';
   const hearIt = async () => (it ? scoreFor(it) : sc);
