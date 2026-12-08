@@ -257,3 +257,17 @@ export async function reports() {
   return list.map((r) => ({ id: r.id, song: 'song-' + r.song, title: r.songs?.title ?? '', reason: r.reason, by: r.profiles?.name ?? '' }));
 }
 export const clearReport = (id) => call(`/rest/v1/reports?id=eq.${+id}`, { method: 'DELETE' });
+
+// ---------- Reading the notes from sheet music ----------
+// Uploaded PDFs, scans and photos are read by Audiveris on a GitHub runner. It takes a few minutes.
+
+/** Put an upload in line to have its notes read. */
+export async function readSheet(id) {
+  await call('/functions/v1/read-sheet', { method: 'POST', body: { do: 'start', song: id.replace(/^song-/, '') } });
+}
+/** How far the reading of these uploads has come: { id: { reading, why, at } }. */
+export async function readings(ids) {
+  if (!ids.length) return {};
+  const list = await json(call(`/rest/v1/songs?select=id,reading,read_why,read_at&id=in.(${ids.map(uuidOf).join(',')})`));
+  return Object.fromEntries(list.map((s) => ['song-' + s.id, { reading: s.reading, why: s.read_why, at: ms(s.read_at) }]));
+}
