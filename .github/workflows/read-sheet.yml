@@ -41,16 +41,20 @@ jobs:
         timeout-minutes: 30
         env:
           SHOW_LOG: '1'
-          DEBIAN_FRONTEND: noninteractive
         run: |
           set -x
           mkdir -p /tmp/try && cd /tmp/try
           curl -sSfL -o clean.pdf https://www.mutopiaproject.org/ftp/BachJS/BWV772/bach-invention-01/bach-invention-01-a4.pdf
-          timeout 300 sudo -E apt-get install -y -qq poppler-utils graphicsmagick img2pdf < /dev/null > /dev/null
           # The same page as a slightly crooked, blurry phone photo, about as large as Musia sends one
-          timeout 60 pdftoppm -f 1 -l 1 -r 250 -png clean.pdf page
-          timeout 120 gm convert page-1.png -background white -rotate 1.5 -blur 0x1 -quality 80 photo.jpg
-          timeout 60 img2pdf photo.jpg -o photo.pdf
+          pip install -q pymupdf pillow
+          python3 - <<'PY'
+          import fitz
+          from PIL import Image, ImageFilter
+          pix = fitz.open('clean.pdf')[0].get_pixmap(dpi=250)
+          img = Image.frombytes('RGB', (pix.width, pix.height), pix.samples)
+          img = img.rotate(1.5, expand=True, fillcolor='white').filter(ImageFilter.GaussianBlur(1))
+          img.save('photo.pdf', 'PDF', resolution=250, quality=80)
+          PY
           for f in photo.pdf clean.pdf; do echo "== $f"; timeout 1000 node "$GITHUB_WORKSPACE/tools/read-sheet/worker.mjs" "/tmp/try/$f" | grep -v '^INFO' | tail -40; done
       - name: Read the waiting uploads
         if: github.event_name == 'workflow_dispatch'
