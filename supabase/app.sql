@@ -1,5 +1,5 @@
 -- Musia's accounts and everything they keep. Run once in Supabase (SQL Editor > New query > paste > Run).
--- It can be run again without harm. The rules about who may see and change what are enforced here, not in the app.
+-- It can be run again without harm. The first account made after running it becomes the admin. The rules about who may see and change what are enforced here, not in the app.
 --
 --   profiles  one row per account: the name others see, and whether it is an admin
 --   songs     music people uploaded. Private to the uploader, unless shared with the Community
@@ -83,10 +83,12 @@ create schema if not exists private;
 create or replace function private.is_admin() returns boolean language sql stable security definer set search_path = '' as
   $$ select exists (select 1 from public.profiles where user_id = (select auth.uid()) and admin) $$;
 
--- Every new account gets a profile, named as given when signing up
+-- Every new account gets a profile, named as given when signing up. The very first account is the admin.
 create or replace function private.new_profile() returns trigger language plpgsql security definer set search_path = '' as $$
 begin
-  insert into public.profiles (user_id, name) values (new.id, left(trim(coalesce(new.raw_user_meta_data ->> 'name', '')), 40))
+  if new.is_anonymous then return new; end if;
+  insert into public.profiles (user_id, name, admin)
+    values (new.id, left(trim(coalesce(new.raw_user_meta_data ->> 'name', '')), 40), not exists (select 1 from public.profiles where admin))
     on conflict (user_id) do nothing;
   return new;
 end $$;
