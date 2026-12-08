@@ -3,7 +3,7 @@
 //   From the GitHub workflow:  { do: 'claim' }          the next upload in line, with a short-lived link to its PDF
 //                              { do: 'done', song, score } / { do: 'failed', song, why }
 // The workflow proves who it is with GitHub's signed token, so it holds no key of ours.
-// Needs one secret: GITHUB_TOKEN, a fine-grained token with "Actions: write" on Binnik1409/Musia only.
+// Needs one secret: MUSIA_GITHUB_TOKEN, a fine-grained token with "Actions: write" on Binnik1409/Musia only.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { createRemoteJWKSet, jwtVerify } from 'npm:jose@5';
 
@@ -25,7 +25,7 @@ async function fromWorkflow(token: string) {
 async function wake() {
   const r = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/${WORKFLOW}/dispatches`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${Deno.env.get('GITHUB_TOKEN')}`, Accept: 'application/vnd.github+json', 'User-Agent': 'musia' },
+    headers: { Authorization: `Bearer ${Deno.env.get('MUSIA_GITHUB_TOKEN')}`, Accept: 'application/vnd.github+json', 'User-Agent': 'musia' },
     body: JSON.stringify({ ref: 'main' }),
   });
   if (!r.ok) console.error('GitHub said', r.status, await r.text());

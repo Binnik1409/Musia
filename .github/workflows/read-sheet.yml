@@ -38,17 +38,20 @@ jobs:
           cd tools/read-sheet && npm install --no-audit --no-fund --silent
       - name: Try it on public-domain music
         if: github.event_name == 'push'
+        timeout-minutes: 30
         env:
-          SHOW_LOG: ${{ github.event_name == 'push' && '1' || '' }}
+          SHOW_LOG: '1'
+          DEBIAN_FRONTEND: noninteractive
         run: |
+          set -x
           mkdir -p /tmp/try && cd /tmp/try
           curl -sSfL -o clean.pdf https://www.mutopiaproject.org/ftp/BachJS/BWV772/bach-invention-01/bach-invention-01-a4.pdf
-          # The same page as a slightly crooked, blurry photo
-          sudo apt-get install -y -qq poppler-utils imagemagick img2pdf > /dev/null
-          pdftoppm -f 1 -l 1 -r 150 -png clean.pdf page
-          convert page-1.png -background white -rotate 1.5 -blur 0x0.8 -attenuate 0.3 +noise Gaussian -quality 80 photo.jpg
-          img2pdf photo.jpg -o photo.pdf
-          for f in photo.pdf clean.pdf; do echo "$f"; node "$GITHUB_WORKSPACE/tools/read-sheet/worker.mjs" "/tmp/try/$f"; done
+          timeout 300 sudo -E apt-get install -y -qq poppler-utils graphicsmagick img2pdf < /dev/null > /dev/null
+          # The same page as a slightly crooked, blurry phone photo, about as large as Musia sends one
+          timeout 60 pdftoppm -f 1 -l 1 -r 250 -png clean.pdf page
+          timeout 120 gm convert page-1.png -background white -rotate 1.5 -blur 0x1 -quality 80 photo.jpg
+          timeout 60 img2pdf photo.jpg -o photo.pdf
+          for f in photo.pdf clean.pdf; do echo "== $f"; timeout 1000 node "$GITHUB_WORKSPACE/tools/read-sheet/worker.mjs" "/tmp/try/$f" | grep -v '^INFO' | tail -40; done
       - name: Read the waiting uploads
         if: github.event_name == 'workflow_dispatch'
         run: node tools/read-sheet/worker.mjs
