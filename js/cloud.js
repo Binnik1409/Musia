@@ -69,15 +69,11 @@ async function loadProfile(name = '') {
 }
 
 /** Returns 'in' when signed in at once, or 'confirm' when the email address has to be confirmed first. */
-export async function signUp(email, password, name, invite) {
+export async function signUp(email, password, name) {
   let s;
   try {
-    s = await json(call(`/auth/v1/signup?redirect_to=${encodeURIComponent(here())}`, { method: 'POST', body: { email, password, data: { name, invite } }, auth: false }));
-  } catch (e) {
-    // The database refuses new accounts without a valid invitation
-    if (/database error saving new user/i.test(e.message)) throw new Error('That invitation code isn’t valid. It may have been used already, or be older than 30 days.');
-    throw explain(e);
-  }
+    s = await json(call(`/auth/v1/signup?redirect_to=${encodeURIComponent(here())}`, { method: 'POST', body: { email, password, data: { name } }, auth: false }));
+  } catch (e) { throw explain(e); }
   if (!s.access_token) {
     // The server answers this way also when the address already has an account
     if (s.identities?.length === 0) throw new Error(AUTH_WORDS.user_already_exists);
@@ -99,9 +95,6 @@ export async function resetPassword(email) {
 export async function setPassword(password) {
   try { await call('/auth/v1/user', { method: 'PUT', body: { password } }); } catch (e) { throw explain(e); }
 }
-/** A code that lets friends make an account. Admins only. */
-export const invite = async (uses = 1) => (await call('/rest/v1/rpc/make_invite', { method: 'POST', body: { uses } })).json();
-
 export async function setName(name) {
   await call(`/rest/v1/profiles?user_id=eq.${me.id}`, { method: 'PATCH', body: { name }, headers: { Prefer: 'return=minimal' } });
   me.name = name;

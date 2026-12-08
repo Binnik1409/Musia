@@ -53,7 +53,6 @@ let signMode = 'in'; // in | up | forgot | newpass
 const SIGN = {
   in: { title: 'Sign in', go: 'Sign in', other: 'New here? Create an account' },
   up: { title: 'Create an account', go: 'Create account', other: 'Have an account? Sign in' },
-  // Musia is for invited people: a new account needs a code from someone who uses it
   forgot: { title: 'Reset the password', go: 'Send me a link', other: 'Back to signing in' },
   newpass: { title: 'Choose a new password', go: 'Save the password', other: '' },
 };
@@ -66,7 +65,7 @@ function showSignIn(mode = signMode, message = '') {
   $('signin-go').textContent = t.go;
   $('signin-switch').textContent = t.other;
   $('signin-switch').hidden = !t.other;
-  $('signin-name-row').hidden = $('signin-invite-row').hidden = mode !== 'up';
+  $('signin-name-row').hidden = mode !== 'up';
   $('signin-email-row').hidden = mode === 'newpass';
   $('signin-password-row').hidden = mode === 'forgot';
   $('signin-password-label').textContent = mode === 'in' ? 'Password' : mode === 'newpass' ? 'New password' : 'Choose a password (at least 8 characters)';
@@ -78,18 +77,17 @@ $('signin-switch').onclick = () => showSignIn(signMode === 'in' ? 'up' : 'in');
 $('signin-forgot').onclick = () => showSignIn('forgot');
 $('signin-form').onsubmit = (e) => {
   e.preventDefault();
-  const email = $('signin-email').value.trim(), password = $('signin-password').value, name = $('signin-name').value.trim(), code = $('signin-invite').value.trim();
+  const email = $('signin-email').value.trim(), password = $('signin-password').value, name = $('signin-name').value.trim();
   const say = (m) => ($('signin-message').textContent = m);
   if (signMode !== 'newpass' && !/^\S+@\S+\.\S+$/.test(email)) return say('Type your email address.');
   if (signMode !== 'forgot' && password.length < (signMode === 'in' ? 1 : 8)) return say(signMode === 'in' ? 'Type your password.' : 'The password needs at least 8 characters.');
-  if (signMode === 'up' && !code) return say('Type your invitation code. Musia is for invited people only: ask the person who told you about it.');
   if (signMode === 'up' && !name) return say('Type the name others will see.');
   say('');
   busy($('signin-go'), async () => {
     try {
       if (signMode === 'in') { await cloud.signIn(email, password); await enter(); }
       else if (signMode === 'up') {
-        if (await cloud.signUp(email, password, name, code) === 'in') await enter('Welcome to Musia');
+        if (await cloud.signUp(email, password, name) === 'in') await enter('Welcome to Musia');
         else showSignIn('in', `Almost done. Open the link in the email sent to ${email}, then sign in here.`);
       } else if (signMode === 'forgot') {
         await cloud.resetPassword(email);
@@ -795,21 +793,9 @@ $('account-open').onclick = () => {
   const waiting = pending();
   $('account-sync').textContent = waiting ? 'Some practice is waiting to be saved. It is sent as soon as this device is online.' : 'Everything is saved in your account, so it is there on any device you sign in on.';
   $('account-admin').hidden = !u.admin;
-  $('invite-made').replaceChildren();
   if (u.admin) showReports();
   $('account').showModal();
 };
-$('invite-make').onclick = () => busy($('invite-make'), async () => {
-  const code = await cloud.invite();
-  const text = `Join me on Musia, for piano practice: ${location.origin + location.pathname} Choose “Create an account” and use the invitation code ${code}`;
-  const b = el('b', 'code', code);
-  $('invite-made').replaceChildren('Give this code to one friend: ', b);
-  if (navigator.share) {
-    const share = el('button', 'quiet', 'Send it…');
-    share.onclick = () => navigator.share({ text }).catch(() => {});
-    $('invite-made').append(share);
-  } else navigator.clipboard?.writeText(text).then(() => $('invite-made').append(el('span', '', ' The invitation, with the link, is copied.')), () => {});
-});
 $('account-name').onchange = (e) => {
   const name = e.target.value.trim();
   if (name) cloud.setName(name).then(() => toast('Name saved'), (err) => toast(err.message, 5000));
