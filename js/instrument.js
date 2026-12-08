@@ -7,6 +7,7 @@ import { MAX_HZ, N } from './spectrum.js';
 
 const PARTIALS = 20;
 const STIFF = 0.0003; // how much sharper than pure the overtones of a piano string are
+const CLIMB = 0.8; // how nearly a higher key must explain a sound to be preferred, see measure()
 
 /** Strength of overtone h for an ordinary piano. */
 function usual(midi, h, f) {
@@ -93,10 +94,20 @@ export function measure(mag, midi, sr, tune = null) {
     a4 = tried.reduce((x, y) => (y.e > x.e * 1.02 ? y : x)).a4;
   }
   const { e: own, stiff: first } = guess(midi);
+  const fit = new Map([[midi, own]]);
+  const fitOf = (m) => (m < 21 || m > 108 ? 0 : fit.get(m) ?? fit.set(m, guess(m).e).get(m));
   let best = midi, most = own * 1.15;
-  for (let d = -11; d <= 11; d++) {
-    const e = d ? guess(midi + d).e : 0;
+  for (let d = -24; d <= 24; d++) {
+    const e = d ? fitOf(midi + d) : 0;
     if (e > most) { best = midi + d; most = e; }
+  }
+  // A key an octave or a twelfth lower has every overtone of the one played, and a few more. If a higher key
+  // explains nearly as much, that is the one that was played: otherwise "too far to the left" would point the wrong way
+  for (let moved = true; moved && best !== midi;) {
+    moved = false;
+    for (const up of [28, 24, 19, 12]) {
+      if (fitOf(best + up) > fitOf(best) * CLIMB) { best += up; moved = true; break; }
+    }
   }
   if (best !== midi) return { problem: 'other', by: best - midi };
   if (own < 0.45) return { problem: 'unclear' };
