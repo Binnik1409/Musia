@@ -16,7 +16,7 @@ import { FallingView } from './falling.js';
 import { setFingers } from './fingers.js';
 import { Scroller } from './scroll.js';
 import {
-  clearAll, currentSound, deleteScore, dropLegacy, entries, forget, importedScores, legacy, paperOf, pending, progressFor, savePaper, saveScore, saveSettings, saveSitting,
+  clearAll, currentSound, deleteScore, dropLegacy, pruneScores, entries, forget, importedScores, legacy, paperOf, pending, progressFor, savePaper, saveScore, saveSettings, saveSitting,
   scoreOf, settings, sittingsOf, takeOver, updateProgress, whenChanged,
 } from './store.js';
 
@@ -137,6 +137,7 @@ function sync({ pull = true } = {}) {
         if (!fresh.settings) saveSettings(); // a new account takes over the pianos tuned on this device
         lastSync = Date.now();
         checkReadings();
+        pruneScores();
         if (!$('library').hidden && !document.querySelector('dialog[open]')) showList({ keepOpen: true });
       }
     } catch (e) {
@@ -199,20 +200,10 @@ async function handOver() {
   const old = legacy();
   if (!old) return;
   try {
-    const scores = await importedScores().catch(() => []);
+    // Music uploaded on this device before accounts is not moved into the account: BJ started over clean
     const moved = {};
-    for (const { id, score } of scores) {
-      if (!id.startsWith('my-')) continue;
-      const data = score.paper ? await paperOf(id) : null;
-      const { title = 'Untitled', composer = '' } = score;
-      const to = await cloud.addSong({ title, composer, score, data });
-      await saveScore(score, to);
-      if (data) await savePaper(to, data);
-      await deleteScore(id);
-      moved[id] = to;
-      updateProgress(to, { title, composer, mine: true, added: Date.now() });
-    }
     for (const [id, p] of Object.entries(old)) {
+      if (id.startsWith('my-')) continue;
       const to = moved[id] ?? id;
       const it = await findItem(to);
       if (!it) continue;
