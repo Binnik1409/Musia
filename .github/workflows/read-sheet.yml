@@ -1,0 +1,49 @@
+# Reads the notes from uploaded sheet music (PDFs, scans and photos) with Audiveris.
+# Musia's server starts this when someone uploads sheet music. Each run works through
+# every upload that is waiting, then stops. The logs are public, so they show no titles.
+name: Read sheet music
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-7vanml]
+    paths: [tools/read-sheet/**, .github/workflows/read-sheet.yml]
+permissions:
+  contents: read
+  id-token: write # proves to Musia's server that this is our own workflow
+env:
+  AUDIVERIS_VERSION: 5.11.0
+jobs:
+  read:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/cache@v4
+        with:
+          path: ~/audiveris
+          key: audiveris-${{ env.AUDIVERIS_VERSION }}-ubuntu24.04
+      - name: Install Audiveris
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p ~/audiveris
+          ls ~/audiveris/*.deb 2>/dev/null || gh release download "$AUDIVERIS_VERSION" -R Audiveris/audiveris -p '*ubuntu24.04*x86_64.deb' -D ~/audiveris
+          sudo apt-get install -y -qq ~/audiveris/*.deb > /dev/null
+          cd tools/read-sheet && npm install --no-audit --no-fund --silent
+      - name: Try it on public-domain music
+        if: github.event_name == 'push'
+        run: |
+          mkdir -p /tmp/try && cd /tmp/try
+          curl -sSfL -o clean.pdf https://www.mutopiaproject.org/ftp/BachJS/BWV772/bach-invention-01/bach-invention-01-a4.pdf
+          # The same page as a slightly crooked, blurry photo
+          pdftoppm -f 1 -l 1 -r 150 -png clean.pdf page
+          convert page-1.png -rotate 1.5 -blur 0x0.8 -attenuate 0.3 +noise Gaussian -quality 80 photo.jpg
+          sudo sed -i "/pattern=\"PDF\"/d" /etc/ImageMagick-6/policy.xml
+          convert photo.jpg photo.pdf
+          for f in clean.pdf photo.pdf; do echo "$f"; node "$GITHUB_WORKSPACE/tools/read-sheet/worker.mjs" "/tmp/try/$f"; done
+      - name: Read the waiting uploads
+        if: github.event_name == 'workflow_dispatch'
+        run: node tools/read-sheet/worker.mjs
