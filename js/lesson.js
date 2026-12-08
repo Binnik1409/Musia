@@ -98,7 +98,7 @@ export class Teacher {
       this.recent.push({ sum, mag: mag.slice() });
       if (this.recent.length > 6) this.recent.shift();
       const before = this.recent[0], louder = this.task.soft ? 1.25 : 2;
-      if (this.recent.length === 6 && sum > this.noiseSum * louder && sum > before.sum * Math.min(1.6, louder) && peak > Math.max(0.0004, this.noisePeak * 2.5)) {
+      if (passed > 0.2 && this.recent.length === 6 && sum > this.noiseSum * louder && sum > before.sum * Math.min(1.6, louder) && peak > Math.max(0.0004, this.noisePeak * 2.5)) {
         this.before = before.mag;
         this.sound = new Float64Array(mag.length);
         this.peak = 0;
@@ -127,8 +127,8 @@ export class Teacher {
         this.#go('release');
       }
     } else if (this.state === 'release') {
-      // Wait for the note to fade, so it doesn't get mixed into the next one
-      if (passed > 0.25 && (peak < this.held * 0.2 || passed > 2)) {
+      // Wait until the note and its echo have died away, so the next try never hears this one
+      if (passed > 0.4 && (peak < Math.max(this.held * 0.05, this.noisePeak * 3) || passed > 4)) {
         // The softness and the chords only fine-tune, so don't get stuck there
         if (this.problem && !((this.#chord || this.task.soft) && this.tries >= 3)) this.#go('play');
         else this.#next();
