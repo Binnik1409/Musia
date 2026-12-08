@@ -3,11 +3,13 @@ import { Detector } from './detector.js';
 import { measure } from './instrument.js';
 import { N, Spectrum } from './spectrum.js';
 
-// Starts at middle C, goes up, then down. It fits keyboards from 49 keys.
+// Starts at middle C, goes up by C, E, G and A, then down. It fits keyboards from 49 keys.
 // from: the key the player can count from
 export const LESSON = [
-  { midis: [60] }, { midis: [67], from: 60 }, { midis: [72], from: 67 }, { midis: [79], from: 72 }, { midis: [84], from: 79 },
-  { midis: [55], from: 60, back: true }, { midis: [48], from: 55 }, { midis: [43], from: 48 }, { midis: [36], from: 43 },
+  { midis: [60] }, { midis: [64], from: 60 }, { midis: [67], from: 64 }, { midis: [69], from: 67 }, { midis: [72], from: 69 },
+  { midis: [76], from: 72 }, { midis: [79], from: 76 }, { midis: [81], from: 79 }, { midis: [84], from: 81 },
+  { midis: [57], from: 60, back: true }, { midis: [52], from: 57 }, { midis: [48], from: 52 }, { midis: [45], from: 48 },
+  { midis: [40], from: 45 }, { midis: [36], from: 40 },
   { midis: [60], soft: true },
   { midis: [60, 64, 67] }, { midis: [55, 59, 62] }, { midis: [57, 60, 64] }, { midis: [60, 64, 67, 72] }, { midis: [48, 60, 64, 67] },
 ];

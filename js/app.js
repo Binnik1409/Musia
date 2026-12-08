@@ -1722,7 +1722,7 @@ function showLesson(problem = '') {
   $('teach-go').hidden = playing || state === 'quiet';
   const put = (title, text) => { $('teach-title').textContent = title; $('teach-text').textContent = text; };
   if (state === 'intro') {
-    put('Tune Musia to your keyboard', problem || 'Musia shows you which keys to press and learns how your piano sounds. You don’t need to know any notes. It takes about a minute. Do it in a quiet room, with the phone where it usually stands when you play. Later, while you practise, Musia adapts to the noise around you by itself.');
+    put('Tune Musia to your keyboard', problem || 'Musia shows you which keys to press and learns how your piano sounds. You don’t need to know any notes. It takes about two minutes. Do it in a quiet room, with the phone where it usually stands when you play. Later, while you practise, Musia adapts to the noise around you by itself.');
     $('teach-go').textContent = problem ? 'Try again' : 'Let’s go';
     $('teach-go').onclick = beginLesson;
   } else if (state === 'quiet') {
