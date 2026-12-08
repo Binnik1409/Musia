@@ -46,7 +46,7 @@ jobs:
           mkdir -p /tmp/try && cd /tmp/try
           curl -sSfL -o clean.pdf https://www.mutopiaproject.org/ftp/BachJS/BWV772/bach-invention-01/bach-invention-01-a4.pdf
           # The same page as a slightly crooked, blurry phone photo, about as large as Musia sends one
-          pip install -q pymupdf pillow
+          pip install -q --break-system-packages pymupdf pillow
           python3 - <<'PY'
           import fitz
           from PIL import Image, ImageFilter
