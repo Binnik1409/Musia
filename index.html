@@ -19,32 +19,59 @@
 </head>
 <body>
 
-<div id="library" class="screen">
+<main id="signin" class="screen" hidden>
+  <div class="signin-box">
+    <p class="brand">Musia</p>
+    <h1 id="signin-title">Sign in</h1>
+    <form id="signin-form" novalidate>
+      <label class="choice" id="signin-name-row"><span>Your name, as others will see it</span><input id="signin-name" autocomplete="nickname" maxlength="40"></label>
+      <label class="choice" id="signin-email-row"><span>Email</span><input id="signin-email" type="email" autocomplete="email" autocapitalize="off" spellcheck="false" inputmode="email"></label>
+      <label class="choice" id="signin-password-row"><span id="signin-password-label">Password</span><input id="signin-password" type="password" autocomplete="current-password" minlength="8"></label>
+      <p id="signin-message" class="help" aria-live="polite"></p>
+      <button id="signin-go" class="main"></button>
+    </form>
+    <button id="signin-switch" class="quiet"></button>
+    <button id="signin-forgot" class="quiet">Forgot the password?</button>
+  </div>
+</main>
+
+<div id="library" class="screen" hidden>
   <header class="lid">
     <div class="wide">
       <span class="brand">Musia</span>
-      <button id="mic-open"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>My keyboard</button>
+      <span class="lid-buttons">
+        <button id="mic-open" aria-label="My keyboard"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg><span>My keyboard</span></button>
+        <button id="account-open" aria-label="Account"><svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20.5c1-4 4-6 7.5-6s6.5 2 7.5 6"/></svg></button>
+      </span>
     </div>
   </header>
   <main class="wide">
-    <h1 id="heading"></h1>
+    <div class="heading"><h1 id="heading"></h1><button id="upload" class="second" hidden><svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>Upload</button></div>
     <aside id="install" hidden>
-      <p><strong>Put Musia on your home screen.</strong> In Safari, tap the Share button, then “Add to Home Screen”. It then opens full screen and works offline.</p>
+      <p><strong>Put Musia on your home screen.</strong> In Safari, tap the Share button, then “Add to Home Screen”. It then opens full screen.</p>
       <button id="install-hide" class="quiet">Hide</button>
     </aside>
     <div id="finder">
       <label class="search"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>
-        <input type="search" id="search" placeholder="Search songs online" aria-label="Search songs" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"></label>
+        <input type="search" id="search" placeholder="Search songs and composers" aria-label="Search" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"></label>
     </div>
-    <div id="filter" role="group" aria-label="Show"></div>
     <div id="list"></div>
   </main>
   <nav class="tabs" aria-label="Main">
-    <button data-tab="sessions"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.9M4 4v4.5h4.5M12 7.5V12l3 2"/></svg>Sessions</button>
-    <button data-tab="music"><svg viewBox="0 0 24 24"><path d="M9 18V5.5l10-2V16"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg>Music</button>
-    <button data-tab="practices"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="1.5"/><path d="M9.2 12v7M14.8 12v7M9.2 5v7M14.8 5v7"/><path d="M7.7 5h3v7h-3zM13.3 5h3v7h-3z" fill="currentColor"/></svg>Practices</button>
+    <button data-tab="mine"><svg viewBox="0 0 24 24"><path d="M9 18V5.5l10-2V16"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg>My Music</button>
+    <button data-tab="browse"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>Browse</button>
+    <button data-tab="practice"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Practice</button>
   </nav>
 </div>
+
+<main id="stats" class="screen" hidden>
+  <header class="bar-top">
+    <button id="stats-back" class="icon" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <div class="now"><h2 id="stats-title"></h2><p id="stats-composer"></p></div>
+  </header>
+  <div id="stats-body" class="wide"></div>
+  <footer class="controls"><button id="stats-go" class="main">Keep Practicing</button></footer>
+</main>
 
 <main id="practice" class="screen" hidden>
   <header class="bar-top">
@@ -83,7 +110,7 @@
     <div class="now"><h2 id="reader-title"></h2><p>PDF only</p></div>
   </header>
   <div id="reader-pages" class="pages"></div>
-  <footer class="controls"><div class="sharing"></div><button id="reader-remove" class="side">Delete from this device</button></footer>
+  
 </main>
 
 <dialog id="finger" aria-labelledby="finger-title">
@@ -114,10 +141,7 @@
   <p class="help" id="finger-help">1 is the thumb and 5 the little finger. To change a number, pause and tap the note.</p>
   <button id="finger-reset" class="quiet">Undo my finger changes</button>
   <button id="restart" class="second">Start from the beginning</button>
-  <section id="past"><h4>Earlier sessions</h4><ul id="log"></ul></section>
-  <div class="sharing"></div>
-  <button id="forget" class="danger">Remove from Sessions</button>
-  <button id="remove" class="danger">Delete this song from the phone</button>
+  <div class="row land-only"><span>Notes</span><select id="part-select"><option value="all">All notes</option><option value="chords">Chords</option><option value="single">Single notes</option></select></div>
 </dialog>
 
 <dialog id="finish">
@@ -125,7 +149,7 @@
   <p id="finish-note"></p>
   <button id="drill" class="main"></button>
   <button id="again" class="main">Play again</button>
-  <button id="leave" class="quiet">Back to Sessions</button>
+  <button id="leave" class="quiet">Back</button>
 </dialog>
 
 <dialog id="mic" aria-labelledby="mic-title">
@@ -181,37 +205,37 @@
 </dialog>
 <input type="file" id="sound-file" accept="audio/*,.mp3,.m4a,.wav" hidden>
 
-<dialog id="club" aria-labelledby="club-title">
+<dialog id="add" aria-labelledby="add-title">
   <form method="dialog"><button class="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></form>
-  <h3 id="club-title">Community</h3>
-  <form id="club-join">
-    <p class="help">Members share songs with each other. To join, you need an invitation code from someone in the community.</p>
-    <label class="choice"><span>Invitation code</span><input id="club-code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="30" required></label>
-    <label class="choice"><span>Your name, as others will see it</span><input id="club-name" autocomplete="nickname" maxlength="40" required></label>
-    <button class="main">Join</button>
+  <h3 id="add-title">Add music</h3>
+  <form id="add-form">
+    <p id="add-file" class="help"></p>
+    <label class="choice"><span>Name of the music</span><input id="add-name" maxlength="200" autocomplete="off" required></label>
+    <label class="choice"><span>Composer or author</span><input id="add-author" maxlength="200" autocomplete="off"></label>
+    <label class="row"><span>Share with the Community</span><input type="checkbox" id="add-share" class="switch"></label>
+    <fieldset id="add-why" hidden>
+      <legend class="help">Everyone on Musia can then find it in Browse. Only share music that is free to share. Why is this one?</legend>
+      <label class="reason"><input type="radio" name="why" value="old"><span>It is old: the composer and the arranger died more than 70 years ago, or it is a traditional song.</span></label>
+      <label class="reason"><input type="radio" name="why" value="own"><span>I wrote it myself, and it isn’t an arrangement of someone else’s song.</span></label>
+      <label class="reason"><input type="radio" name="why" value="open"><span>It has an open licence that allows sharing, such as Creative Commons.</span></label>
+      <p class="help">None of these? Then keep it to yourself.</p>
+    </fieldset>
+    <button id="add-go" class="main">Save</button>
   </form>
-  <div id="club-home">
-    <p id="club-hello" class="help"></p>
-    <div id="club-admin">
-      <button id="club-invite" class="second">Invite someone</button>
-      <p id="club-made" class="help"></p>
-      <h4>Reported songs</h4>
-      <div id="club-reports"></div>
-    </div>
-  </div>
+  <button id="add-delete" class="danger" hidden>Delete this music</button>
 </dialog>
 
-<dialog id="give" aria-labelledby="give-title">
+<dialog id="account" aria-labelledby="account-title">
   <form method="dialog"><button class="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></form>
-  <h3 id="give-title"></h3>
-  <form id="give-form">
-    <p class="help">Everyone in the community can then see and play it. Only share music that is free to share. Why is this one?</p>
-    <label class="reason"><input type="radio" name="why" value="old" required><span>It is old: the composer and the arranger died more than 70 years ago, or it is a traditional song.</span></label>
-    <label class="reason"><input type="radio" name="why" value="own"><span>I wrote it myself, and it isn’t an arrangement of someone else’s song.</span></label>
-    <label class="reason"><input type="radio" name="why" value="open"><span>It has an open licence that allows sharing, such as Creative Commons.</span></label>
-    <p class="help">None of these? Then keep it to yourself. You can still practise it on this device.</p>
-    <button class="main">Share with the community</button>
-  </form>
+  <h3 id="account-title">Your account</h3>
+  <p id="account-who" class="help"></p>
+  <label class="choice"><span>Your name, as others see it</span><input id="account-name" maxlength="40" autocomplete="nickname"></label>
+  <p id="account-sync" class="help"></p>
+  <div id="account-admin" hidden>
+    <h4>Reported songs</h4>
+    <div id="account-reports"></div>
+  </div>
+  <button id="sign-out" class="danger">Sign out</button>
 </dialog>
 
 <dialog id="complain" aria-labelledby="complain-title">
@@ -236,7 +260,7 @@
   <p class="help">You need a MuseScore account, and for most modern songs their paid plan. “Official” scores only come as PDF, which Musia can’t read.</p>
 </dialog>
 
-<input type="file" id="file" multiple hidden>
+<input type="file" id="file" accept=".pdf,.mid,.midi,.musicxml,.xml,.mxl,application/pdf" hidden>
 <div id="toast" role="status" hidden></div>
 </body>
 </html>

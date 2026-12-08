@@ -1,49 +1,113 @@
-// Everything the app remembers lives on this device only.
-// The storage names still say "fermata", the app's first name: changing them would lose saved practice history.
+// What the app remembers. The database is where it is kept (cloud.js); this device keeps a copy, so that
+// practice works offline and the screens open at once. Changes go to the database a moment later.
+// Some storage names still say "fermata", the app's first name.
 const read = (key, def) => {
   try { return { ...def, ...JSON.parse(localStorage.getItem(key) || '{}') }; } catch { return { ...def }; }
 };
 const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage full or blocked */ } };
+const readList = (key) => { try { return JSON.parse(localStorage.getItem(key) || '[]'); } catch { return []; } };
 
-export const settings = read('fermata.settings', { view: 'split', names: false, fingers: true, sensitivity: 0.5, a4: 440, sounds: [], sound: '', size: 'medium' });
+const DEFAULTS = { view: 'split', names: false, fingers: true, sensitivity: 0.5, a4: 440, sounds: [], sound: '', size: 'medium' };
+export const settings = read('fermata.settings', DEFAULTS);
 /** The keyboard sound in use: one the app was taught, or the standard settings. */
 export const currentSound = () => settings.sounds.find((s) => s.id === settings.sound) ?? settings;
-export const saveSettings = () => write('fermata.settings', settings);
+export function saveSettings({ quiet = false } = {}) {
+  if (!quiet) { settings.updated = Date.now(); outbox.settings = true; changed(); }
+  write('fermata.settings', settings);
+}
 
-const progress = read('fermata.progress', {});
-export const progressFor = (id) => progress[id] ?? {};
+// Changes not yet in the database
+const outbox = read('musia.outbox', { library: [], sittings: [], settings: false });
+let onChange = () => {};
+export const whenChanged = (fn) => { onChange = fn; };
+function changed() {
+  write('musia.outbox', outbox);
+  onChange();
+}
+
+/** One entry per song the player has touched: title, composer, liked, practice, mine, added, last (played),
+ *  seconds, and the choices made in it (bar, hands, part, speed, best, runs, fingers). */
+let library = read('musia.library', {});
+const saveLibrary = (id) => {
+  write('musia.library', library);
+  if (id && !outbox.library.includes(id)) outbox.library.push(id);
+  changed();
+};
+export const progressFor = (id) => library[id] ?? {};
+export const entries = () => Object.entries(library).map(([id, e]) => ({ id, ...e }));
 export function updateProgress(id, patch) {
-  progress[id] = { ...progress[id], ...patch };
-  write('fermata.progress', progress);
+  library[id] = { ...library[id], ...patch };
+  saveLibrary(id);
 }
-/** Ids of everything practised so far, latest first. */
-export const practised = () => Object.entries(progress).filter((e) => e[1].last).sort((a, b) => b[1].last - a[1].last).map((e) => e[0]);
 export function forget(id) {
-  delete progress[id];
-  write('fermata.progress', progress);
-}
-/** Keep one line of history per sitting; saving the same sitting again updates it. */
-export function saveVisit(id, visit) {
-  const log = (progress[id]?.log ?? []).filter((v) => v.t !== visit.t);
-  updateProgress(id, { log: [...log, visit].slice(-20) });
+  delete library[id];
+  saveLibrary(id);
 }
 
-const days = read('fermata.days', {});
-const dayKey = (d = new Date()) => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
-export function addPractice(seconds) {
-  days[dayKey()] = (days[dayKey()] || 0) + seconds;
-  write('fermata.days', days);
-}
-export function practiceSummary() {
-  const week = [6, 5, 4, 3, 2, 1, 0].map((back) => {
-    const date = new Date();
-    date.setDate(date.getDate() - back);
-    return { date, minutes: (days[dayKey(date)] || 0) / 60 };
-  });
-  return { week, total: Math.ceil(week.reduce((sum, d) => sum + d.minutes, 0)) };
+let sittings = readList('musia.sittings');
+export const sittingsOf = (id) => sittings.filter((s) => s.song === id);
+/** One line per sitting at a song; saving the same sitting again updates it. */
+export function saveSitting(s) {
+  sittings = [...sittings.filter((x) => x.id !== s.id), s];
+  write('musia.sittings', sittings);
+  if (!outbox.sittings.includes(s.id)) outbox.sittings.push(s.id);
+  changed();
 }
 
-// Imported music goes in IndexedDB, which has room for large pieces
+/** What has to go to the database, and a way to say it went. */
+export function pending() {
+  if (!outbox.library.length && !outbox.sittings.length && !outbox.settings) return null;
+  const libraryIds = [...outbox.library], sittingIds = [...outbox.sittings], withSettings = outbox.settings;
+  return {
+    library: Object.fromEntries(libraryIds.map((id) => [id, library[id] ?? null])),
+    sittings: sittings.filter((s) => sittingIds.includes(s.id)),
+    settings: withSettings ? { data: settings, updated: settings.updated ?? Date.now() } : null,
+    sent() {
+      outbox.library = outbox.library.filter((id) => !libraryIds.includes(id));
+      outbox.sittings = outbox.sittings.filter((id) => !sittingIds.includes(id));
+      if (withSettings && settings.updated <= (this.settings?.updated ?? 0)) outbox.settings = false;
+      write('musia.outbox', outbox);
+    },
+  };
+}
+/** Take over what the database holds, keeping changes that haven't gone there yet. */
+export function takeOver(cloud) {
+  const next = cloud.library;
+  for (const id of outbox.library) { if (library[id]) next[id] = library[id]; else delete next[id]; }
+  library = next;
+  write('musia.library', library);
+  const mineToGo = sittings.filter((s) => outbox.sittings.includes(s.id));
+  sittings = [...cloud.sittings.filter((s) => !outbox.sittings.includes(s.id)), ...mineToGo];
+  write('musia.sittings', sittings);
+  if (cloud.settings && !outbox.settings && (cloud.settings.updated ?? 0) > (settings.updated ?? 0)) {
+    for (const k of Object.keys(settings)) delete settings[k];
+    Object.assign(settings, DEFAULTS, cloud.settings.data);
+    write('fermata.settings', settings);
+    return true; // the settings changed
+  }
+  return false;
+}
+/** Signing out: nothing of this player stays on the device. */
+export async function clearAll() {
+  library = {};
+  sittings = [];
+  for (const k of ['musia.library', 'musia.sittings', 'musia.outbox']) localStorage.removeItem(k);
+  Object.assign(outbox, { library: [], sittings: [], settings: false });
+  for (const k of Object.keys(settings)) delete settings[k];
+  Object.assign(settings, DEFAULTS);
+  write('fermata.settings', settings);
+  await run('readwrite', (s) => s.clear()).catch(() => {});
+  await run('readwrite', (s) => s.clear(), 'papers').catch(() => {});
+}
+
+/** Practice history from before accounts, kept on this device only. Read once, then handed over. */
+export function legacy() {
+  const progress = read('fermata.progress', {});
+  return Object.keys(progress).length ? progress : null;
+}
+export const dropLegacy = () => { localStorage.removeItem('fermata.progress'); localStorage.removeItem('fermata.days'); };
+
+// Songs go in IndexedDB, which has room for large pieces. It is a copy, so that they open offline.
 const db = () => new Promise((ok, no) => {
   const r = indexedDB.open('fermata', 2);
   r.onupgradeneeded = () => {
@@ -63,7 +127,8 @@ const run = async (mode, fn, name = 'scores') => {
   });
 };
 export const importedScores = () => run('readonly', (s) => s.getAll());
-export const saveScore = async (score, id = 'my-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)) => {
+export const scoreOf = async (id) => (await run('readonly', (s) => s.get(id)))?.score;
+export const saveScore = async (score, id) => {
   await run('readwrite', (s) => s.put({ id, added: Date.now(), score }));
   navigator.storage?.persist?.().catch(() => {});
   return id;
@@ -71,7 +136,6 @@ export const saveScore = async (score, id = 'my-' + Date.now().toString(36) + Ma
 export const deleteScore = async (id) => {
   await run('readwrite', (s) => s.delete(id));
   await run('readwrite', (s) => s.delete(id), 'papers');
-  forget(id);
 };
 /** The PDF a song was read from. */
 export const savePaper = (id, data) => run('readwrite', (s) => s.put({ id, data }), 'papers');

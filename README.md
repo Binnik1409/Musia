@@ -2,7 +2,7 @@
 
 Piano practice for your phone. It shows the music as sheet music, falling bars or both, listens through the microphone, and only moves on when you play the right note. (The icon is a *fermata* 𝄐, the sign that tells a musician to hold until ready.)
 
-It is a web app: no App Store, no developer account, no fee. All practice data and imported music stay on your phone, and sound is analysed on the phone and never sent anywhere.
+It is a web app: no App Store, no developer account, no fee. You sign in with an email address, and your music, likes, practice list and history are kept in your account, so they are on every device you sign in on. Sound is analysed on the device and never sent anywhere.
 
 ## Put it online (once)
 
@@ -21,9 +21,9 @@ It needs iOS 16.4 or newer and works offline after the first visit. When the fil
 
 ## Finding your way around
 
-- **Sessions** lists what you have practised, latest first. Opening a song picks up at the bar where you stopped, with the same choices.
-- **Music** has the songs. The search box also finds about 1,900 free scores online. They are kept on the phone once you practise them.
-- **Practices** has chords, scales, arpeggios, finger technique and note reading.
+- **My Music** has the music you played, liked or uploaded, latest first. **Upload** takes a PDF, MusicXML or MIDI file and asks for its name, its composer and whether to share it with the Community.
+- **Browse** has everything there is to play: music shared by others (marked *Community*), Musia's own pieces and exercises, and about 1,900 free scores online. The triangle plays a song from the beginning, so you can hear which one it is. Tap a song for **Play**, **Add to Practice** and the heart, which likes it.
+- **Practice** has the songs you are working on. Tapping one shows your accuracy with each hand and both together, the time you spent on it, per day and since last time, and **Keep Practicing**.
 
 Above the music you choose the hands (left, right or both), the notes (all, only chords, or single notes) and what to see (sheet music, falling bars or both).
 
@@ -45,22 +45,25 @@ On a computer with Chrome or Edge, plug the keyboard in with a USB cable (most h
 
 ## Add your own music
 
-**Learn the chords by listening** makes a practice from a recording: play the song near the phone, or choose a sound file. Musia finds the beat and the major and minor chords. It doesn't write down the melody, and real songs won't come out perfectly.
-
-**Upload a PDF or music file** takes `.pdf`, `.mid`, `.musicxml`, `.xml` and `.mxl`.
+**Upload** in My Music takes `.pdf`, `.mid`, `.musicxml`, `.xml` and `.mxl`.
 
 - **PDF:** Musia reads the notes from sheet music that was made on a computer. Bars it is unsure about are marked with “?”, and the original stays available under *PDF*. It doesn't understand everything: grace notes, ornaments, octave signs and first and second endings are left out or played as written. Scans and photos have no notes to read, so they can only be shown.
 - **MusicXML** gives the best result. MIDI files don't contain note spelling or fingering, and sometimes not which hand plays what.
 
-## The community library
+## Accounts and the Community
 
-Members can share songs with each other. It needs a [Supabase](https://supabase.com) project, and stays hidden until `js/community-config.js` names one:
+Everything is kept in a [Supabase](https://supabase.com) project, named in `js/cloud-config.js`. To set one up:
 
-1. In the project, open **Authentication → Sign In / Providers** and switch on **Allow anonymous sign-ins**. People join with an invitation code instead of an email address and password.
-2. Open **SQL Editor**, paste [`supabase/setup.sql`](supabase/setup.sql) and choose **Run**. The result is the owner's own invitation code.
-3. Put the project's URL and *publishable* key in `js/community-config.js`. Never use the secret key there.
+1. Open **SQL Editor**, paste [`supabase/app.sql`](supabase/app.sql) and choose **Run**. It makes the tables and the rules for who may see what.
+2. In **Authentication → URL Configuration**, set the **Site URL** to the app's address, so that the links in emails lead back to it.
+3. Supabase's own email service only writes to members of the project's team. For everyone else to confirm their address, set up an email service under **Authentication → Emails → SMTP Settings**. Until then, switch off **Confirm email** under **Authentication → Sign In / Providers → Email**.
+4. To make someone an admin, set `admin` to true for them in the `profiles` table. Admins see reported songs under the account button, and can remove any Community song.
 
-To share a song, a member has to say why it is free to share. Others see it marked as *Community* and can report it. Admins invite people and remove songs.
+Uploaded music is private, unless its uploader shares it with the Community and says why it is free to share. Others see it in Browse, marked *Community*, and can report it.
+
+The app keeps a copy of everything on the device, so practice works offline. Changes go to the database as soon as it is online again.
+
+Paused features stay in the code and come back by switching them on in `js/features.js`: help with getting songs from MuseScore, and learning the chords of a recording by listening.
 
 ## Musia Lab (for testing the listening)
 

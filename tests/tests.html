@@ -15,7 +15,7 @@ import { teach } from './bench.js';
 import { SONGS, judge } from './songs-test.js';
 import { Recording, findChords } from '../js/chords.js';
 import { catalogue } from '../js/songs.js';
-import { clean } from '../js/community.js';
+import { clean } from '../js/cloud.js';
 import { setFingers } from '../js/fingers.js';
 import { encodeWav, decodeWav } from '../lab/wav.js';
 import { script, notesOf } from '../lab/scripts.js';
@@ -66,6 +66,22 @@ await test('waits for the right note', () => {
   s.addEventListener('finish', () => end++);
   play(s, 72);
   eq([end, s.result.accuracy, s.result.trouble], [1, 75, [0]]);
+});
+
+await test('counts accuracy for each hand', () => {
+  const s = new Session(tune, { hands: 'RL' });
+  s.playing = true;
+  let wrongRight = false;
+  while (!s.done) {
+    const st = s.step;
+    const right = st.notes.filter((n) => n.hand === 'R');
+    // One wrong note high above a right-hand note, in the first step that has one
+    if (right.length && !wrongRight) { s.noteOn(Math.max(...right.map((n) => n.midi)) + 13); wrongRight = true; }
+    for (const m of st.midis) s.noteOn(m);
+  }
+  const r = s.result;
+  eq(r.left, 100, 'left hand untouched');
+  eq(r.right < 100, true, 'right hand had the mistake');
 });
 
 await test('section loops and hands are respected', () => {

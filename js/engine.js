@@ -26,6 +26,7 @@ export class Session extends EventTarget {
   restart() {
     this.misses = new Map(); // bar -> number of steps that went wrong
     this.clean = 0;
+    this.byHand = { L: { clean: 0, all: 0 }, R: { clean: 0, all: 0 } };
     this.skipped = 0;
     this.passed = 0;
     this.#goto(0);
@@ -55,6 +56,7 @@ export class Session extends EventTarget {
     this.index = i;
     this.heard = new Map(); // midi -> time heard
     this.stepWrong = false;
+    this.wrongHands = new Set();
     this.#emit('step');
   }
 
@@ -87,7 +89,7 @@ export class Session extends EventTarget {
       const prev = this.lastStep;
       if (prev && this.now - prev.at < 0.35 && prev.midis.some((m) => m === midi || harmonicallyRelated(m, midi))) return 'ignored';
     }
-    this.#miss();
+    this.#miss(this.#handFor(midi));
     this.#emit('wrong', { midi });
     return 'wrong';
   }
@@ -95,11 +97,20 @@ export class Session extends EventTarget {
   skip() {
     if (this.done) return;
     this.skipped++;
-    this.#miss();
+    this.#miss('L');
+    this.#miss('R');
     this.#advance();
   }
 
-  #miss() {
+  /** Which hand a wrong note most likely came from: the one whose notes it is nearest to. */
+  #handFor(midi) {
+    let best = null;
+    for (const n of this.step.notes) if (!best || Math.abs(n.midi - midi) < Math.abs(best.midi - midi)) best = n;
+    return best?.hand ?? 'R';
+  }
+
+  #miss(hand) {
+    this.wrongHands.add(hand);
     if (this.stepWrong) return;
     this.stepWrong = true;
     this.misses.set(this.bar, (this.misses.get(this.bar) || 0) + 1);
@@ -108,6 +119,10 @@ export class Session extends EventTarget {
   #advance() {
     this.passed++;
     if (!this.stepWrong) this.clean++;
+    for (const h of new Set(this.step.notes.map((n) => n.hand))) {
+      this.byHand[h].all++;
+      if (!this.wrongHands.has(h)) this.byHand[h].clean++;
+    }
     this.lastStep = { midis: this.step.midis, at: this.now };
     const last = this.index === this.steps.length - 1;
     if (last && this.loop) {
@@ -127,6 +142,9 @@ export class Session extends EventTarget {
     const total = this.passed || 1;
     return {
       accuracy: Math.round((this.clean / total) * 100),
+      // Per hand. With both hands, a wrong note is put down to the hand whose notes it was nearest to.
+      left: this.byHand.L.all ? Math.round((this.byHand.L.clean / this.byHand.L.all) * 100) : null,
+      right: this.byHand.R.all ? Math.round((this.byHand.R.clean / this.byHand.R.all) * 100) : null,
       skipped: this.skipped,
       trouble: [...this.misses].sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, 3).map((e) => e[0]),
     };

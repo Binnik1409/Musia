@@ -1,5 +1,5 @@
 // Screens and controls. The music logic lives in engine.js, listening in audio.js/detector.js.
-import { library, LEVELS } from './library.js';
+import { library } from './library.js';
 import { fromBars, importFile, isPdf } from './importers.js';
 import { Cable } from './midi.js';
 import { chosenNotes, measureAt, midiName } from './model.js';
@@ -8,14 +8,15 @@ import { Mic, Synth } from './audio.js';
 import { LESSON, Teacher } from './lesson.js';
 import { CHORDS, Recording, chordScore, findChords } from './chords.js';
 import { FEATURES } from './features.js';
-import * as club from './community.js';
+import * as cloud from './cloud.js';
 import { catalogue, download, matches, plain } from './songs.js';
 import { SheetView } from './sheet.js';
 import { FallingView } from './falling.js';
 import { setFingers } from './fingers.js';
 import { Scroller } from './scroll.js';
 import {
-  addPractice, currentSound, deleteScore, forget, importedScores, paperOf, practiceSummary, practised, progressFor, savePaper, saveScore, saveSettings, saveVisit, settings, updateProgress,
+  clearAll, currentSound, deleteScore, dropLegacy, entries, forget, importedScores, legacy, paperOf, pending, progressFor, savePaper, saveScore, saveSettings, saveSitting,
+  scoreOf, settings, sittingsOf, takeOver, updateProgress, whenChanged,
 } from './store.js';
 
 const $ = (id) => document.getElementById(id);
@@ -45,158 +46,687 @@ function toast(text, ms = 2600) {
 
 $('toast').onclick = () => ($('toast').hidden = true);
 
-// ---------- Library ----------
+// ---------- Signing in ----------
 
-const HEADINGS = { sessions: 'Sessions', music: 'Music', practices: 'Practices' };
-let tab = 'sessions';
-let query = '';
-const filter = { music: '', practices: '' };
-let mine = [];
+let signMode = 'in'; // in | up | forgot | newpass
+const SIGN = {
+  in: { title: 'Sign in', go: 'Sign in', other: 'New here? Create an account' },
+  up: { title: 'Create an account', go: 'Create account', other: 'Have an account? Sign in' },
+  forgot: { title: 'Reset the password', go: 'Send me a link', other: 'Back to signing in' },
+  newpass: { title: 'Choose a new password', go: 'Save the password', other: '' },
+};
+function showSignIn(mode = signMode, message = '') {
+  signMode = mode;
+  for (const id of ['library', 'practice', 'reader', 'stats']) $(id).hidden = true;
+  $('signin').hidden = false;
+  const t = SIGN[mode];
+  $('signin-title').textContent = t.title;
+  $('signin-go').textContent = t.go;
+  $('signin-switch').textContent = t.other;
+  $('signin-switch').hidden = !t.other;
+  $('signin-name-row').hidden = mode !== 'up';
+  $('signin-email-row').hidden = mode === 'newpass';
+  $('signin-password-row').hidden = mode === 'forgot';
+  $('signin-password-label').textContent = mode === 'in' ? 'Password' : mode === 'newpass' ? 'New password' : 'Choose a password (at least 8 characters)';
+  $('signin-password').autocomplete = mode === 'in' ? 'current-password' : 'new-password';
+  $('signin-forgot').hidden = mode !== 'in';
+  $('signin-message').textContent = message;
+}
+$('signin-switch').onclick = () => showSignIn(signMode === 'in' ? 'up' : 'in');
+$('signin-forgot').onclick = () => showSignIn('forgot');
+$('signin-form').onsubmit = (e) => {
+  e.preventDefault();
+  const email = $('signin-email').value.trim(), password = $('signin-password').value, name = $('signin-name').value.trim();
+  const say = (m) => ($('signin-message').textContent = m);
+  if (signMode !== 'newpass' && !/^\S+@\S+\.\S+$/.test(email)) return say('Type your email address.');
+  if (signMode !== 'forgot' && password.length < (signMode === 'in' ? 1 : 8)) return say(signMode === 'in' ? 'Type your password.' : 'The password needs at least 8 characters.');
+  if (signMode === 'up' && !name) return say('Type the name others will see.');
+  say('');
+  busy($('signin-go'), async () => {
+    try {
+      if (signMode === 'in') { await cloud.signIn(email, password); await enter(); }
+      else if (signMode === 'up') {
+        if (await cloud.signUp(email, password, name) === 'in') await enter('Welcome to Musia');
+        else showSignIn('in', `Almost done. Open the link in the email sent to ${email}, then sign in here.`);
+      } else if (signMode === 'forgot') {
+        await cloud.resetPassword(email);
+        showSignIn('in', `If ${email} has an account, an email with a link to choose a new password is on its way.`);
+      } else {
+        await cloud.setPassword(password);
+        await enter('Your new password is saved');
+      }
+      $('signin-password').value = '';
+    } catch (err) { say(err.message); }
+  }, { quiet: true });
+};
 
-const itemFor = (id) => library.find((p) => p.id === id) ?? mine.find((p) => p.id === id);
-const el = (tag, className = '', text = '') => Object.assign(document.createElement(tag), { className, textContent: text });
+/** Signed in: bring this device up to date and show the app. */
+async function enter(hello = '') {
+  $('signin').hidden = true;
+  tab = 'mine';
+  showLibrary();
+  if (hello) toast(hello);
+  await sync();
+  await handOver();
+}
 
-async function loadMine() {
+cloud.whenSignedOut(() => { clearAll().then(() => showSignIn('in', 'You have been signed out. Sign in again.')); });
+
+// ---------- Keeping the database up to date ----------
+
+let syncing = null, syncTimer = 0, lastSync = 0;
+whenChanged(() => { clearTimeout(syncTimer); syncTimer = setTimeout(sync, 3000); });
+async function flush() {
+  for (let i = 0; i < 5; i++) {
+    const p = pending();
+    if (!p) return;
+    await cloud.push(p);
+    p.sent();
+  }
+}
+/** Send what changed here, then take over what changed elsewhere. */
+function sync({ pull = true } = {}) {
+  if (!cloud.user()) return Promise.resolve();
+  syncing ??= (async () => {
+    try {
+      await flush();
+      if (pull) {
+        const fresh = await cloud.pull();
+        if (takeOver(fresh)) { applyLabels(); useSound(); }
+        if (!fresh.settings) saveSettings(); // a new account takes over the pianos tuned on this device
+        lastSync = Date.now();
+        if (!$('library').hidden && !document.querySelector('dialog[open]')) showList({ keepOpen: true });
+      }
+    } catch (e) {
+      if (!e.offline) console.warn('Sync failed', e);
+    } finally { syncing = null; }
+  })();
+  return syncing;
+}
+addEventListener('online', () => sync());
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) sync({ pull: false });
+  else if (Date.now() - lastSync > 60000) sync();
+});
+
+/** Practice history and songs from before accounts move into the account, once. */
+async function handOver() {
+  const old = legacy();
+  if (!old) return;
   try {
-    mine = (await importedScores()).sort((a, b) => b.added - a.added).map(({ id, score }) => ({
-      id, title: score.title, composer: score.composer, kind: id.startsWith('web-') ? 'saved' : id.startsWith('com-') ? 'shared' : 'mine', by: score.by, paper: score.paper, load: score.measures ? () => score : null,
-    }));
-  } catch {
-    mine = [];
+    const scores = await importedScores().catch(() => []);
+    const moved = {};
+    for (const { id, score } of scores) {
+      if (!id.startsWith('my-')) continue;
+      const data = score.paper ? await paperOf(id) : null;
+      const { title = 'Untitled', composer = '' } = score;
+      const to = await cloud.addSong({ title, composer, score, data });
+      await saveScore(score, to);
+      if (data) await savePaper(to, data);
+      await deleteScore(id);
+      moved[id] = to;
+      updateProgress(to, { title, composer, mine: true, added: Date.now() });
+    }
+    for (const [id, p] of Object.entries(old)) {
+      const to = moved[id] ?? id;
+      const it = await findItem(to);
+      if (!it) continue;
+      const { log = [], last, ...rest } = p;
+      const seconds = log.reduce((sum, v) => sum + (v.s || 0), 0);
+      updateProgress(to, { ...rest, title: it.title, composer: it.composer ?? '', last, practice: true, seconds: (progressFor(to).seconds ?? 0) + seconds });
+      for (const v of log) saveSitting({ id: crypto.randomUUID(), song: to, at: v.t, seconds: v.s || 0, hands: v.hands ?? 'RL', part: v.part ?? 'all', acc: v.acc ?? null, acc_l: null, acc_r: null, done: !!v.done });
+    }
+    dropLegacy();
+    await sync();
+    toast('Your earlier practice is now saved in your account', 4000);
+  } catch (e) {
+    console.warn('Moving the old history failed; trying again next time', e);
   }
 }
 
+// ---------- Songs ----------
+
+const HEADINGS = { mine: 'My Music', browse: 'Browse', practice: 'Practice' };
+let tab = 'mine';
+let query = '';
+const el = (tag, className = '', text = '') => Object.assign(document.createElement(tag), { className, textContent: text });
+const svg = (path) => `<svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
+const ICON = {
+  play: '<path d="M8 5.5v13l11-6.5z" fill="currentColor" stroke="none"/>',
+  stop: '<rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none"/>',
+  heart: '<path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.3a4.3 4.3 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+};
+
+const builtIns = library.map((p) => ({ ...p, kind: p.kind === 'exercise' ? 'exercise' : 'builtin' }));
+let shelf = null; // the Community, kept for a few minutes
+const communitySongs = (fresh = false) => {
+  if (!cloud.user()) return Promise.resolve([]);
+  if (fresh || !shelf || Date.now() - shelf.t > 3e5) {
+    shelf = { t: Date.now(), songs: cloud.community().catch((e) => { shelf = null; if (!e.offline) toast(e.message, 4000); return []; }) };
+  }
+  return shelf.songs;
+};
+const online = () => catalogue().catch(() => []);
+
+/** Everything known about a song, from its id: built in, found online, or uploaded. */
+async function findItem(id) {
+  const b = builtIns.find((p) => p.id === id);
+  if (b) return b;
+  const e = progressFor(id);
+  if (id.startsWith('web-')) {
+    const c = (await online()).find((s) => s.id === id);
+    return c ?? (e.title ? { id, title: e.title, composer: e.composer, kind: 'online' } : null);
+  }
+  if (id.startsWith('song-')) {
+    const shared = (await communitySongs()).find((s) => s.id === id);
+    return { id, title: e.title || shared?.title || 'Untitled', composer: e.composer ?? shared?.composer ?? '', kind: 'song', community: !!shared, by: shared?.by, mine: !!e.mine || !!shared?.mine, paper: e.paper ?? shared?.paper, notes: e.notes ?? shared?.notes ?? true };
+  }
+  return null;
+}
+const itemFromEntry = (e) => {
+  const b = builtIns.find((p) => p.id === e.id);
+  if (b) return b;
+  return { id: e.id, title: e.title || 'Untitled', composer: e.composer ?? '', kind: e.id.startsWith('web-') ? 'online' : 'song', mine: !!e.mine, paper: e.paper, notes: e.notes ?? true };
+};
+
+/** The notes of a song, from this device if it is kept here, otherwise from the internet. */
+const fetched = new Map(); // songs looked at, but not kept
+async function scoreFor(it, { keep = false } = {}) {
+  if (it.load) return it.load();
+  let sc = await scoreOf(it.id).catch(() => null);
+  if (sc) return sc.measures ? sc : null;
+  if (fetched.has(it.id)) {
+    const f = await fetched.get(it.id);
+    if (keep) await keepSong(it.id, f);
+    return f.score.measures ? f.score : null;
+  }
+  const p = (async () => {
+    if (it.kind === 'online') {
+      const src = it.source ? it : (await online()).find((s) => s.id === it.id);
+      if (!src) throw new Error('This song is no longer online.');
+      return { score: await download(src), data: null };
+    }
+    return cloud.fetchSong(it.id);
+  })();
+  fetched.set(it.id, p);
+  p.catch(() => fetched.delete(it.id));
+  const f = await p;
+  if (fetched.size > 12) fetched.delete(fetched.keys().next().value);
+  if (keep) await keepSong(it.id, f);
+  return f.score.measures ? f.score : null;
+}
+async function keepSong(id, { score: sc, data }) {
+  await saveScore(sc, id).catch(() => {});
+  if (data) await savePaper(id, data).catch(() => {});
+}
+
+/** Open a song to play it: the play area, or the PDF when it has no notes. */
+let opening = false;
+async function openSong(it, from = null) {
+  if (opening) return;
+  opening = true;
+  const row = from?.closest('.song');
+  row?.setAttribute('aria-busy', 'true');
+  try {
+    const sc = await scoreFor(it, { keep: true });
+    const e = progressFor(it.id);
+    updateProgress(it.id, { title: it.title, composer: it.composer ?? '', paper: !!(it.paper || sc?.paper) || undefined, notes: !!sc, added: e.added ?? Date.now() });
+    if (!document.querySelector('dialog[open]')) {
+      if (sc) await openPiece({ ...it, paper: it.paper || sc.paper }, { sc });
+      else openReader(it);
+    }
+  } catch (err) {
+    toast(err.message, 5000);
+  }
+  opening = false;
+  row?.removeAttribute('aria-busy');
+}
+
+// ---------- Hearing a song before choosing it ----------
+
+let preview = null; // { id, timer }
+function stopPreview() {
+  if (!preview) return;
+  clearInterval(preview.timer);
+  synth.silence();
+  document.querySelector(`.song[data-id="${CSS.escape(preview.id)}"]`)?.classList.remove('sounding');
+  preview = null;
+}
+async function startPreview(it, row) {
+  const again = preview?.id === it.id;
+  stopPreview();
+  if (again) return;
+  if (mode !== 'idle') return;
+  const mine = preview = { id: it.id, timer: 0 };
+  row.classList.add('sounding');
+  try {
+    await synth.start(); // straight after the tap, or iPhones stay silent
+    const sc = await scoreFor(it);
+    if (preview !== mine) return;
+    if (!sc) { stopPreview(); return toast('This one is a PDF without notes, so it can’t be played.'); }
+    const notes = [...sc.notes].sort((a, b) => a.start - b.start);
+    const rate = (sc.tempo / 60) * 48;
+    const t0 = synth.ctx.currentTime + 0.15, first = notes[0]?.start ?? 0;
+    let i = 0;
+    const feed = () => {
+      const now = synth.ctx.currentTime - t0;
+      while (i < notes.length && (notes[i].start - first) / rate < now + 0.4) {
+        const n = notes[i++];
+        synth.play(n.midi, (n.dur / rate) * 0.95, Math.max(0, (n.start - first) / rate - now));
+      }
+      if (i >= notes.length && now > (notes.at(-1).start + notes.at(-1).dur - first) / rate + 0.5) stopPreview();
+    };
+    feed();
+    mine.timer = setInterval(feed, 150);
+  } catch (err) {
+    if (preview === mine) stopPreview();
+    toast(err.message, 5000);
+  }
+}
+
+// ---------- Lists ----------
+
+let openRow = null; // the id of the card that shows its buttons
+function songRow(it, { stats = false } = {}) {
+  const row = el('div', 'song');
+  row.dataset.id = it.id;
+  if (preview?.id === it.id) row.classList.add('sounding');
+  const top = el('div', 'song-top');
+  const main = el('button', 'song-main');
+  const text = el('span', 'song-text');
+  text.append(el('b', '', it.title));
+  if (it.composer) text.append(el('small', '', it.composer));
+  main.append(text);
+  if (it.community) main.append(el('span', 'tag', 'Community'));
+  const hear = el('button', 'hear');
+  hear.setAttribute('aria-label', `Hear ${it.title}`);
+  hear.innerHTML = svg(ICON.play) + svg(ICON.stop);
+  hear.hidden = it.notes === false;
+  top.append(main, hear);
+  row.append(top);
+  main.setAttribute('aria-expanded', 'false');
+  main.onclick = () => (stats ? openStats(it) : toggleRow(row, it));
+  hear.onclick = () => { startPreview(it, row); if (!stats && openRow !== it.id) toggleRow(row, it); };
+  if (openRow === it.id && !stats) toggleRow(row, it, true);
+  return row;
+}
+function toggleRow(row, it, open = !row.classList.contains('open')) {
+  document.querySelectorAll('.song.open').forEach((r) => { if (r !== row) { r.classList.remove('open'); r.querySelector('.song-more')?.remove(); r.querySelector('.song-main').setAttribute('aria-expanded', 'false'); } });
+  row.querySelector('.song-more')?.remove();
+  row.classList.toggle('open', open);
+  row.querySelector('.song-main').setAttribute('aria-expanded', open);
+  openRow = open ? it.id : null;
+  if (open) row.append(rowButtons(it, row));
+}
+function rowButtons(it, row) {
+  const box = el('div', 'song-more');
+  const play = el('button', 'main', 'Play');
+  play.onclick = () => { stopPreview(); openSong(it, play); };
+  const e = progressFor(it.id);
+  const add = el('button', 'second');
+  const showAdd = () => {
+    const on = !!progressFor(it.id).practice;
+    add.innerHTML = svg(on ? ICON.check : ICON.plus);
+    add.append(on ? 'In Practice' : 'Add to Practice');
+    add.setAttribute('aria-pressed', on);
+  };
+  showAdd();
+  add.onclick = () => {
+    const on = !progressFor(it.id).practice;
+    note(it, { practice: on });
+    showAdd();
+    toast(on ? `Added to Practice` : 'Taken out of Practice');
+    if (tab === 'practice') showList();
+  };
+  const like = el('button', 'like');
+  like.innerHTML = svg(ICON.heart);
+  like.setAttribute('aria-label', 'Like this music');
+  like.setAttribute('aria-pressed', !!e.liked);
+  like.onclick = () => {
+    const on = !progressFor(it.id).liked;
+    note(it, { liked: on, likedAt: on ? Date.now() : undefined });
+    like.setAttribute('aria-pressed', on);
+  };
+  box.append(play, add, like);
+  const extra = el('div', 'song-extra');
+  if (it.kind === 'song' && (it.mine || e.mine)) {
+    const edit = el('button', 'quiet', 'Edit');
+    edit.onclick = () => openAdd({ it });
+    extra.append(edit);
+  } else if (it.kind === 'song' && it.community) {
+    if (it.by) extra.append(el('span', 'by', `Shared by ${it.by}`));
+    const flag = el('button', 'quiet', 'Report');
+    flag.onclick = () => openReport(it);
+    extra.append(flag);
+    if (cloud.user()?.admin) {
+      const away = el('button', 'danger', 'Remove');
+      away.onclick = () => removeShared(it, away);
+      extra.append(away);
+    }
+  }
+  if (it.kind === 'online') extra.append(el('span', 'by', 'Free score, from the PDMX collection (CC BY 4.0) or MuseTrainer'));
+  if (tab === 'mine' && !(it.kind === 'song' && (it.mine || e.mine))) {
+    const off = el('button', 'quiet', 'Remove from My Music');
+    off.onclick = () => { note(it, { liked: false, hidden: Date.now() }); toast('Removed from My Music'); showList(); };
+    extra.append(off);
+  }
+  if (extra.childNodes.length) box.append(extra);
+  return box;
+}
+/** Remember something about a song, with its name, so that lists can show it without looking it up. */
+function note(it, patch) {
+  const e = progressFor(it.id);
+  updateProgress(it.id, { title: it.title, composer: it.composer ?? '', added: e.added ?? Date.now(), ...(it.paper && { paper: true }), ...(it.notes === false && { notes: false }), ...patch });
+}
+
 function showLibrary() {
-  $('practice').hidden = true;
+  for (const id of ['practice', 'reader', 'stats', 'signin']) $(id).hidden = true;
   $('library').hidden = false;
   $('heading').textContent = HEADINGS[tab];
   for (const b of document.querySelectorAll('.tabs button')) {
     if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
   }
-  $('finder').hidden = tab !== 'music';
-  $('filter').hidden = tab === 'sessions';
+  $('finder').hidden = tab !== 'browse';
+  $('upload').hidden = tab !== 'mine';
+  $('install').hidden = tab !== 'mine' || standalone || !iOS || settings.hideInstall;
   showList();
 }
-
-function showList() {
+function showList({ keepOpen = false } = {}) {
+  if (!keepOpen) openRow = null;
+  const y = scrollY;
   $('list').replaceChildren();
-  ({ sessions: listSessions, music: listMusic, practices: listPractices })[tab]();
+  ({ mine: listMine, browse: listBrowse, practice: listPractice })[tab]();
+  if (keepOpen) scrollTo(0, y);
 }
-
-function section(name, items) {
-  if (!items.length) return;
-  if (name) $('list').append(el('h2', '', name));
-  const grid = el('div', 'cards');
-  grid.append(...items.map(songCard));
-  $('list').append(grid);
-}
-
-/** A row of buttons that narrow the list to one group. */
-function showFilter(names) {
-  if (!names.includes(filter[tab])) filter[tab] = '';
-  $('filter').replaceChildren(...['', ...names].map((name) => {
-    const b = el('button', '', name || 'All');
-    b.setAttribute('aria-pressed', name === filter[tab]);
-    b.onclick = () => { filter[tab] = name; showList(); };
-    return b;
-  }));
-}
-
-function listSessions() {
-  const items = practised().map(itemFor).filter(Boolean);
-  if (!items.length) {
-    const d = el('div', 'empty');
-    d.append(el('p', '', 'Songs you practise will show up here, so you can carry on where you stopped.'));
-    const go = el('button', 'main', 'Find a song');
-    go.onclick = () => openTab('music');
-    d.append(go);
-    $('list').append(d);
-    return;
-  }
-  $('list').append(weekChart());
-  section('', items);
-}
-
-function weekChart() {
-  const { week, total } = practiceSummary();
-  const box = el('div', 'week');
-  const sum = el('p');
-  sum.append(el('b', '', `${total} min`), ' in the last 7 days');
-  const days = el('div', 'days');
-  days.setAttribute('aria-hidden', 'true');
-  const most = Math.max(10, ...week.map((d) => d.minutes));
-  for (const { date, minutes } of week) {
-    const day = el('span', '', date.toLocaleDateString('en', { weekday: 'narrow' }));
-    const bar = el('i');
-    bar.style.height = minutes ? `${Math.max(12, (minutes / most) * 100)}%` : '0';
-    const track = el('span', 'track');
-    track.append(bar);
-    day.prepend(track);
-    days.append(day);
-  }
-  box.append(sum, days);
+function rows(items, how) {
+  const box = el('div', 'songs');
+  box.append(...items.map((it) => songRow(it, how)));
+  $('list').append(box);
   return box;
 }
-
-const SHOWN = 40;
-function listMusic() {
-  const songs = [...mine, ...library.filter((p) => p.kind === 'piece')];
-  const groupOf = (p) => ({ mine: 'Added by you', saved: 'From your searches', shared: 'From the community' })[p.kind] ?? LEVELS[p.level];
-  const groups = [...new Set(songs.map(groupOf))];
-  showFilter(groups);
-  const searching = query.trim().length > 1;
-  $('filter').hidden = searching;
-  if (!searching) {
-    for (const g of groups) if (!filter.music || filter.music === g) section(g, songs.filter((p) => groupOf(p) === g));
-    addOwn('Add another song');
-    if (club.COMMUNITY) $('list').append(clubBox());
-    return;
-  }
-  const here = songs.filter((p) => matches(query, plain(`${p.title} ${p.composer}`)));
-  section(here.length ? 'On this phone' : '', here);
-  const online = el('div');
-  $('list').append(online);
-  const asked = query;
-  const wait = setTimeout(() => (online.textContent = 'Searching…'), 300);
-  const others = communitySongs().then((all) => all.filter((p) => matches(asked, plain(`${p.title} ${p.composer}`)) && !mine.some((m) => m.id === p.id)));
-  Promise.all([catalogue(), others]).then(([all, shared]) => {
-    const found = all.filter((p) => matches(asked, p.text) && !mine.some((m) => m.id === p.id));
-    return () => {
-      section(shared.length ? 'From the community' : '', shared.slice(0, SHOWN));
-      if (shared.length) $('list').append(el('p', 'note', 'Uploaded by other members, so there can be mistakes in them.'));
-      section(found.length ? 'Found online' : '', found.slice(0, SHOWN));
-      if (found.length > SHOWN) $('list').append(el('p', 'note', `And ${found.length - SHOWN} more. Type another word, such as the composer, to narrow it down.`));
-      if (found.length) $('list').append(el('p', 'note', 'Free scores from the MuseTrainer library and the PDMX collection (CC BY 4.0).'));
-      return found.length + shared.length;
-    };
-  }, () => () => { $('list').append(el('p', 'note', 'The online songs couldn’t be loaded. Check that the phone is online.')); return 0; }).then((show) => {
-    clearTimeout(wait);
-    if (asked !== query || tab !== 'music' || !online.isConnected) return; // something else was typed meanwhile
-    online.remove();
-    const count = show() + here.length;
-    addOwn(count ? 'Not the one you wanted?' : `No free score of “${asked.trim()}” found`, asked.trim());
-  });
+function empty(text, button, go) {
+  const d = el('div', 'empty');
+  d.append(el('p', '', text));
+  if (button) { const b = el('button', 'main', button); b.onclick = go; d.append(b); }
+  $('list').append(d);
 }
 
-function addOwn(title, wanted = '') {
-  const box = el('div', 'add');
-  box.append(el('h2', '', title));
-  box.append(el('p', '', wanted ? `The search covers older music that is free to share.${FEATURES.musescore ? ' MuseScore has most modern songs.' : ' For newer songs, let Musia learn the chords from a recording, or add a file you have.'}`
-    : 'Musia reads sheet music from PDF files. MusicXML (.musicxml, .mxl) and MIDI (.mid) files work too. Your files stay on this device.'));
-  const row = el('div', 'buttons');
-  if (FEATURES.musescore) {
-    const find = el('button', wanted ? 'main' : 'second', wanted ? `Find “${wanted}” on MuseScore` : 'Find on MuseScore');
-    find.onclick = () => openFetch(wanted);
-    row.append(find);
+/** Played, liked or uploaded, latest first. */
+function listMine() {
+  const latest = (e) => Math.max(e.last ?? 0, e.likedAt ?? 0, e.mine ? e.added ?? 0 : 0);
+  const items = entries().filter((e) => (e.last || e.liked || e.mine) && !(e.hidden > latest(e))).sort((a, b) => latest(b) - latest(a)).map(itemFromEntry);
+  if (!items.length) empty('Music you play, like or upload shows up here.', 'Browse music', () => openTab('browse'));
+  else rows(items);
+  pausedWays();
+}
+/** Other ways to add music, switched off in features.js for now. */
+function pausedWays() {
+  if (!FEATURES.chordsByEar && !FEATURES.musescore) return;
+  const row = el('div', 'buttons more-ways');
+  if (FEATURES.musescore) { const b = el('button', 'second', 'Find on MuseScore'); b.onclick = () => openFetch(''); row.append(b); }
+  if (FEATURES.chordsByEar) { const b = el('button', 'second', 'Learn the chords by listening'); b.onclick = () => openHear(''); row.append(b); }
+  $('list').append(row);
+}
+
+/** What the player is working on, latest first. */
+function listPractice() {
+  const items = entries().filter((e) => e.practice).sort((a, b) => Math.max(b.last ?? 0, b.added ?? 0) - Math.max(a.last ?? 0, a.added ?? 0)).map(itemFromEntry);
+  if (!items.length) return empty('Choose “Add to Practice” on music in Browse, and follow how you get on with it here.', 'Browse music', () => openTab('browse'));
+  rows(items, { stats: true });
+}
+
+const PAGE = 60;
+let browseRun = 0;
+async function listBrowse() {
+  const run = ++browseRun, asked = query.trim();
+  const wait = setTimeout(() => { if (run === browseRun) $('list').replaceChildren(el('p', 'note', 'Loading…')); }, 250);
+  const [shared, found] = await Promise.all([communitySongs(), online()]);
+  clearTimeout(wait);
+  if (run !== browseRun || tab !== 'browse') return;
+  $('list').replaceChildren();
+  const all = [...shared, ...builtIns, ...found];
+  const items = asked.length > 1 ? all.filter((p) => matches(asked, p.text ?? plain(`${p.title} ${p.composer}`))) : all;
+  if (!items.length) {
+    $('list').append(el('p', 'note', found.length ? `Nothing called “${asked}”. Try the composer’s name, or upload it yourself in My Music.` : 'The online music couldn’t be loaded. Check that you are online.'));
+    return;
   }
-  const pick = el('button', 'second', 'Upload a PDF or music file');
-  pick.onclick = () => { wantedSong = ''; $('file').click(); };
-  const ear = el('button', 'second', 'Learn the chords by listening');
-  ear.onclick = () => openHear(wanted);
-  row.append(ear, pick);
-  box.append(row);
-  $('list').append(box);
+  let shown = 0;
+  const box = rows([]);
+  const more = el('p', 'note');
+  const next = () => {
+    box.append(...items.slice(shown, shown + PAGE).map((it) => songRow(it)));
+    shown += PAGE;
+    more.textContent = shown < items.length ? 'Loading more…' : found.length ? 'Free scores from the MuseTrainer library and the PDMX collection (CC BY 4.0).' : '';
+  };
+  next();
+  $('list').append(more);
+  new IntersectionObserver((seen, watcher) => {
+    if (run !== browseRun) return watcher.disconnect();
+    if (seen.some((s) => s.isIntersecting) && shown < items.length) next();
+  }, { rootMargin: '600px' }).observe(more);
+}
+
+function openTab(name) {
+  stopPreview();
+  tab = name;
+  showLibrary();
+  scrollTo(0, 0);
+}
+for (const b of document.querySelectorAll('.tabs button')) b.onclick = () => openTab(b.dataset.tab);
+let searchTimer;
+$('search').oninput = (e) => { query = e.target.value; clearTimeout(searchTimer); searchTimer = setTimeout(showList, 150); };
+$('search').onkeydown = (e) => { if (e.key === 'Enter') e.target.blur(); };
+
+// ---------- A song's progress ----------
+
+/** How long ago, short enough for a tile. */
+const ago = (t) => {
+  const m = (Date.now() - t) / 60000;
+  if (m < 60) return `${Math.max(1, Math.round(m))} min`;
+  if (m < 60 * 24) return `${Math.round(m / 60)} h`;
+  const d = Math.round(m / 1440);
+  return d < 60 ? `${d} ${d === 1 ? 'day' : 'days'}` : `${Math.round(d / 30)} mo`;
+};
+const minutes = (s) => (s < 60 ? `${Math.round(s)} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`);
+const dayOf = (t) => new Date(t).toDateString();
+
+let statsOf = null;
+function openStats(it) {
+  stopPreview();
+  statsOf = it;
+  $('library').hidden = true;
+  $('stats').hidden = false;
+  $('stats-title').textContent = it.title;
+  $('stats-composer').textContent = it.composer ?? '';
+  const e = progressFor(it.id), list = sittingsOf(it.id);
+  const body = $('stats-body');
+  body.replaceChildren();
+  // Accuracy: the average of the latest five sittings, for each hand and for both together
+  const recent = (pick) => {
+    const v = list.map(pick).filter((x) => x !== null && x !== undefined).slice(-5);
+    return v.length ? { now: Math.round(v.reduce((a, b) => a + b, 0) / v.length), best: Math.max(...list.map(pick).filter((x) => x != null)) } : null;
+  };
+  const acc = el('section', 'stat-group');
+  acc.append(el('h2', '', 'Accuracy'));
+  const tiles = el('div', 'tiles');
+  for (const [name, pick, cls] of [['Left hand', (s) => s.acc_l, 'l'], ['Right hand', (s) => s.acc_r, 'r'], ['Both hands', (s) => (s.hands === 'RL' ? s.acc : null), '']]) {
+    const v = recent(pick), t = el('div', 'tile');
+    const label = el('span', 'label');
+    if (cls) label.append(el('i', `dot ${cls}`));
+    label.append(name);
+    t.append(label, el('b', '', v ? `${v.now}%` : '–'), el('small', '', v ? `Best ${v.best}%` : 'Not yet'));
+    tiles.append(t);
+  }
+  acc.append(tiles, el('p', 'note', 'Notes right the first time, over your last five sittings. When you play with both hands, a wrong note counts for the hand it was nearest to.'));
+  const time = el('section', 'stat-group');
+  time.append(el('h2', '', 'Time'));
+  const total = Math.max(e.seconds ?? 0, list.reduce((a, s) => a + (s.seconds || 0), 0));
+  const days = new Set(list.filter((s) => s.seconds > 0).map((s) => dayOf(s.at))).size;
+  const last = Math.max(e.last ?? 0, ...list.map((s) => s.at));
+  const tt = el('div', 'tiles');
+  for (const [name, value, small] of [
+    ['Total', total ? minutes(total) : '–', days ? `On ${days} ${days === 1 ? 'day' : 'days'}` : ''],
+    ['Per day', days ? minutes(total / days) : '–', 'On days you practised'],
+    ['Last played', last ? ago(last) : '–', last ? 'ago, ' + new Date(last).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : 'Not yet'],
+  ]) {
+    const t = el('div', 'tile');
+    t.append(el('span', 'label', name), el('b', '', value), el('small', '', small));
+    tt.append(t);
+  }
+  time.append(tt);
+  const out = el('button', 'quiet', 'Take out of Practice');
+  out.onclick = () => { note(it, { practice: false }); closeStats(); };
+  body.append(acc, time, out);
+  scrollTo(0, 0);
+}
+function closeStats() {
+  statsOf = null;
+  $('stats').hidden = true;
+  showLibrary();
+}
+$('stats-back').onclick = closeStats;
+$('stats-go').onclick = () => openSong(statsOf);
+
+// ---------- Uploading ----------
+
+$('upload').onclick = () => $('file').click();
+$('file').onchange = async (e) => {
+  const [f] = e.target.files;
+  e.target.value = '';
+  if (!f) return;
+  try {
+    const data = await f.arrayBuffer();
+    const read = isPdf(data) ? await readPdf(f.name, data) : { score: await importFile(f.name, data), data: null };
+    openAdd({ file: f.name, ...read });
+  } catch (err) {
+    toast(`${f.name}: ${err.message}`, 7000);
+  }
+};
+
+/** The window for naming new music and choosing whether to share it. Also used to change it later. */
+function openAdd({ it = null, file = '', score: sc = null, data = null }) {
+  const fromFile = file.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim();
+  const shared = !!it?.community;
+  $('add-title').textContent = it ? 'Edit music' : 'Add music';
+  $('add-file').textContent = it ? '' : file;
+  $('add-file').hidden = !!it;
+  $('add-name').value = it?.title ?? (sc?.title && !/^(untitled|score|title)$/i.test(sc.title) ? sc.title : fromFile);
+  $('add-author').value = it?.composer ?? sc?.composer ?? '';
+  $('add-share').checked = shared;
+  $('add-why').hidden = !shared;
+  for (const r of $('add-form').elements.why) r.checked = false;
+  $('add-go').textContent = it ? 'Save' : 'Save to My Music';
+  $('add-delete').hidden = !it;
+  $('add-share').onchange = () => ($('add-why').hidden = !$('add-share').checked);
+  $('add-form').onsubmit = (ev) => {
+    ev.preventDefault();
+    const title = $('add-name').value.trim(), composer = $('add-author').value.trim(), community = $('add-share').checked;
+    const why = new FormData($('add-form')).get('why');
+    if (!title) return toast('Give the music a name');
+    if (community && !why && !shared) return toast('Say why this music is free to share, or switch off sharing', 4000);
+    busy($('add-go'), async () => {
+      if (it) {
+        await cloud.changeSong(it.id, { title, composer, community, why: why ?? (shared ? 'old' : null) });
+        note({ ...it, title, composer }, { title, composer });
+        shelf = null;
+        $('add').close();
+        toast('Saved');
+      } else {
+        const id = await cloud.addSong({ title, composer, score: sc, data, community, why });
+        if (sc) await saveScore({ ...sc, title, composer }, id);
+        if (data) await savePaper(id, data);
+        updateProgress(id, { title, composer, mine: true, added: Date.now(), ...(data && { paper: true }), ...(!sc && { notes: false }) });
+        shelf = null;
+        $('add').close();
+        toast(community ? `“${title}” is in your music, and in Browse for everyone` : `“${title}” is in your music`, 4000);
+      }
+      openRow = null;
+      openTab('mine');
+    });
+  };
+  $('add-delete').onclick = () => {
+    if (!confirm(`Delete “${it.title}”?${shared ? ' It is also taken out of the Community.' : ''} This can’t be undone.`)) return;
+    busy($('add-delete'), async () => {
+      await cloud.removeSong(it.id);
+      await deleteScore(it.id);
+      forget(it.id);
+      shelf = null;
+      $('add').close();
+      showList();
+    });
+  };
+  $('add').showModal();
+}
+
+// ---------- The Community ----------
+
+function openReport(it) {
+  $('complain-text').value = '';
+  $('complain-form').onsubmit = (e) => {
+    e.preventDefault();
+    busy(e.submitter ?? $('complain-form').querySelector('button'), async () => {
+      await cloud.report(it.id, $('complain-text').value.trim());
+      $('complain').close();
+      toast('Thank you. The report has been sent.');
+    });
+  };
+  $('complain').showModal();
+}
+function removeShared(it, button) {
+  if (!confirm(`Remove “${it.title}” for everyone?`)) return;
+  busy(button, async () => { await cloud.removeSong(it.id); shelf = null; showList(); if ($('account').open) showReports(); toast('Removed'); });
+}
+
+/** Run something that takes a moment, with its button switched off. Returns false if it went wrong. */
+async function busy(button, work, { quiet = false } = {}) {
+  button.disabled = true;
+  try { await work(); return true; } catch (e) { if (quiet) throw e; toast(e.message, 6000); return false; } finally { button.disabled = false; }
+}
+
+// ---------- Account ----------
+
+$('account-open').onclick = () => {
+  const u = cloud.user();
+  $('account-who').textContent = `Signed in as ${u.email}.`;
+  $('account-name').value = u.name;
+  const waiting = pending();
+  $('account-sync').textContent = waiting ? 'Some practice is waiting to be saved. It is sent as soon as this device is online.' : 'Everything is saved in your account, so it is there on any device you sign in on.';
+  $('account-admin').hidden = !u.admin;
+  if (u.admin) showReports();
+  $('account').showModal();
+};
+$('account-name').onchange = (e) => {
+  const name = e.target.value.trim();
+  if (name) cloud.setName(name).then(() => toast('Name saved'), (err) => toast(err.message, 5000));
+};
+$('sign-out').onclick = () => busy($('sign-out'), async () => {
+  if (pending()) await sync({ pull: false });
+  if (pending() && !confirm('Some practice from this device hasn’t been saved yet, because it is offline. Sign out anyway and lose it?')) return;
+  await cloud.signOut();
+  await clearAll();
+  $('account').close();
+  showSignIn('in');
+});
+async function showReports() {
+  const box = $('account-reports');
+  box.replaceChildren(el('p', 'help', 'Loading…'));
+  try {
+    const list = await cloud.reports();
+    box.replaceChildren(...(list.length ? list.map((x) => {
+      const row = el('div', 'reported');
+      row.append(el('b', '', x.title), el('p', 'help', `${x.by}: ${x.reason}`));
+      const fine = el('button', 'quiet', 'It’s fine'), away = el('button', 'danger', 'Remove song');
+      fine.onclick = () => busy(fine, async () => { await cloud.clearReport(x.id); row.remove(); });
+      away.onclick = () => removeShared({ id: x.song, title: x.title }, away);
+      const buttons = el('div', 'buttons');
+      buttons.append(fine, away);
+      row.append(buttons);
+      return row;
+    }) : [el('p', 'help', 'Nothing has been reported.')]));
+  } catch (e) { box.replaceChildren(el('p', 'help', e.message)); }
 }
 
 // ---------- Songs from MuseScore ----------
@@ -220,308 +750,16 @@ function showFetched(been) {
 $('fetch-go').onclick = () => {
   // iOS may close the app meanwhile, so remember what was going on
   settings.fetching = { wanted: wantedSong, t: Date.now() };
-  saveSettings();
+  saveSettings({ quiet: true });
   setTimeout(() => showFetched(true), 500);
 };
 $('fetch-add').onclick = () => $('file').click();
-$('fetch').addEventListener('close', () => { delete settings.fetching; saveSettings(); });
-
-/** Fetch an online song and open it. It is kept on the phone once it is practised. */
-let fetching = false;
-async function openOnline(song, card) {
-  if (fetching) return;
-  fetching = true;
-  card.setAttribute('aria-busy', 'true');
-  const from = tab;
-  try {
-    const score = await download(song);
-    if (tab === from && $('practice').hidden && !document.querySelector('dialog[open]')) await openPiece({ ...song, load: () => score, keep: () => saveScore(score, song.id) });
-  } catch (e) {
-    toast(e.message, 5000);
-  }
-  fetching = false;
-  card.removeAttribute('aria-busy');
-}
-
-const GROUPS = ['Chords', 'Scales', 'Arpeggios', 'Finger technique', 'Note reading'];
-function listPractices() {
-  showFilter(GROUPS);
-  for (const g of GROUPS) if (!filter.practices || filter.practices === g) section(g, library.filter((p) => p.group === g));
-}
-
-const ICONS = {
-  Sheet: '<path d="M3 6h18M3 10h18M3 14h18M3 18h18"/><ellipse cx="9" cy="16" rx="3" ry="2.2" fill="currentColor"/><path d="M12 16V5"/>',
-  Bars: '<path d="M6 4v8M12 9v10M18 3v7" stroke-width="5"/>',
-  PDF: '<path d="M6 3h8l5 5v13H6zM14 3v5h5"/>',
-};
-/** Shows in which ways a song can be seen. */
-function viewsOf(it) {
-  const t = el('span', 'views');
-  const only = it.paper && !it.load && it.kind !== 'online' && !(it.kind === 'community' && it.notes);
-  for (const name of only ? ['PDF'] : it.paper ? ['Sheet', 'Bars', 'PDF'] : ['Sheet', 'Bars']) {
-    const s = el('span');
-    s.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
-    s.append(only ? 'PDF only' : name);
-    t.append(s);
-  }
-  return t;
-}
-
-function songCard(it) {
-  const b = el('button', 'card');
-  const name = el('span', 'name');
-  name.append(el('b', '', it.title));
-  if (it.composer) name.append(el('small', '', it.composer));
-  if (it.id.startsWith('com-')) name.append(el('span', 'banner', it.by ? `Community, shared by ${it.by}` : 'Community'));
-  name.append(viewsOf(it));
-  b.append(name);
-  const { best } = progressFor(it.id);
-  if (best !== undefined) {
-    const box = el('span', 'best', 'Best ');
-    box.append(el('b', '', `${best}%`));
-    b.append(box);
-  }
-  b.onclick = () => (it.kind === 'community' ? openCommunity(it, b) : it.load ? openPiece(it) : it.paper ? openReader(it) : openOnline(it, b));
-  return b;
-}
-
-const HANDS = { L: 'Left hand', RL: 'Both hands', R: 'Right hand' };
-const PARTS = { all: '', chords: 'chords', single: 'single notes' };
-const playingText = (o) => [HANDS[o.hands], PARTS[o.part ?? 'all']].filter(Boolean).join(', ');
-
-function dayText(t) {
-  const start = (d) => new Date(d).setHours(0, 0, 0, 0);
-  const ago = Math.round((start(Date.now()) - start(t)) / 864e5);
-  return ago <= 0 ? 'Today' : ago === 1 ? 'Yesterday' : ago < 7 ? `${ago} days ago` : new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-}
-
-/** Where to carry on: 0 when the last run was finished. */
-const resumeBar = (it, sc) => (it.random ? 0 : Math.min(progressFor(it.id).bar ?? 0, sc.measures.length - 1));
-
-// ---------- Choosing what to play ----------
-
-/** What was chosen last time, as far as it fits the piece. */
-function startingOptions(it, sc) {
-  const saved = progressFor(it.id);
-  const has = (h) => sc.notes.some((n) => n.hand === h);
-  const both = has('R') && has('L');
-  const o = { hands: both ? saved.hands ?? 'RL' : has('R') ? 'R' : 'L', part: saved.part ?? 'all', both };
-  if (!chosenNotes(sc, o.hands, o.part).length) o.part = 'all';
-  return o;
-}
-
-const choice = (name) => document.querySelector(`[data-opt=${name}]`).children;
-function showChoices() {
-  for (const b of choice('hands')) {
-    b.setAttribute('aria-pressed', b.dataset.v === opts.hands);
-    b.disabled = !opts.both && b.dataset.v !== opts.hands;
-  }
-  for (const b of choice('part')) {
-    b.setAttribute('aria-pressed', b.dataset.v === opts.part);
-    // Looks switched off, but can be tapped to find out why
-    b.setAttribute('aria-disabled', b.dataset.v === 'chords' && !chosenNotes(score, opts.hands, 'chords').length);
-  }
-  $('speed-now').textContent = `${Math.round(opts.speed * 100)}%`;
-}
-for (const name of ['hands', 'part']) for (const b of choice(name)) b.onclick = () => {
-  if (opts[name] === b.dataset.v) return;
-  if (b.getAttribute('aria-disabled') === 'true') return toast(`There are no chords in ${opts.hands === 'RL' ? 'this piece' : `the ${HANDS[opts.hands].toLowerCase()} here`}, only one note at a time`);
-  opts[name] = b.dataset.v;
-  if (!chosenNotes(score, opts.hands, opts.part).length) opts.part = 'all';
-  updateProgress(item.id, { hands: opts.hands, part: opts.part });
-  keepGoing();
-};
-
-function openTab(name) {
-  tab = name;
-  showLibrary();
-  scrollTo(0, 0);
-}
-for (const b of document.querySelectorAll('.tabs button')) b.onclick = () => openTab(b.dataset.tab);
-$('search').oninput = (e) => { query = e.target.value; showList(); };
-$('search').onkeydown = (e) => { if (e.key === 'Enter') e.target.blur(); };
-
-$('file').onchange = async (e) => {
-  const files = [...e.target.files];
-  e.target.value = '';
-  const ids = [];
-  for (const f of files) {
-    try {
-      const data = await f.arrayBuffer();
-      if (isPdf(data)) { ids.push(await addPdf(f.name, data)); continue; }
-      const score = await importFile(f.name, data);
-      // Downloads are sometimes called just "score", so fall back on what was searched for
-      if (wantedSong && /^(untitled|score|download|title)?( ?\(?\d+\)?)?$/i.test(score.title)) score.title = wantedSong;
-      ids.push(await saveScore(score));
-    } catch (err) {
-      toast(`${f.name}: ${err.message}`, 7000);
-    }
-  }
-  if (!ids.length) return;
-  await loadMine();
-  query = $('search').value = '';
-  filter.music = '';
-  if ($('fetch').open) $('fetch').close();
-  if (ids.length === 1) { const it = itemFor(ids[0]); return it.load ? openPiece(it) : openReader(it); }
-  openTab('music');
-  toast(`Added ${ids.length} songs`);
-};
-
-// ---------- Community ----------
-
-let shelf = null; // what has been shared, kept for a few minutes
-const communitySongs = () => {
-  if (!club.COMMUNITY || !club.member()) return Promise.resolve([]);
-  if (!shelf || Date.now() - shelf.t > 3e5) {
-    const t = Date.now();
-    shelf = { t, songs: club.shared().catch((e) => { shelf = null; toast(e.message, 4000); return []; }) };
-  }
-  return shelf.songs;
-};
-
-function clubBox() {
-  const box = el('div', 'add'), who = club.member();
-  box.append(el('h2', '', 'Community'), el('p', '', who ? `You are a member as ${who.name}. Songs that others share show up when you search. To share one of yours, open it and look in its options.`
-    : 'Share songs with people you know, and play theirs. It is by invitation only.'));
-  const b = el('button', 'second', who ? (who.admin ? 'Invitations and reports' : 'About your membership') : 'Join with an invitation');
-  b.onclick = openClub;
-  const row = el('div', 'buttons');
-  row.append(b);
-  box.append(row);
-  return box;
-}
-
-function openClub() {
-  const who = club.member();
-  $('club-join').hidden = !!who;
-  $('club-home').hidden = !who;
-  $('club-title').textContent = who ? 'Community' : 'Join the community';
-  if (who) {
-    $('club-hello').textContent = `You are a member as ${who.name}, on this device only. If you delete the app, you need a new invitation.`;
-    $('club-admin').hidden = !who.admin;
-    $('club-made').textContent = 'Each invitation works for one person and for 30 days.';
-    if (who.admin) showReports();
-  }
-  if (!$('club').open) $('club').showModal();
-}
-/** Run something that takes a moment, with its button switched off. Returns false if it went wrong. */
-async function busy(button, work) {
-  button.disabled = true;
-  try { await work(); return true; } catch (e) { toast(e.message, 6000); return false; } finally { button.disabled = false; }
-}
-$('club-join').onsubmit = (e) => {
-  e.preventDefault();
-  busy(e.submitter ?? $('club-join').querySelector('button'), async () => {
-    await club.join($('club-code').value, $('club-name').value.trim());
-    $('club-code').value = '';
-    shelf = null;
-    openClub();
-    if (tab === 'music') showList();
-    toast('Welcome to the community');
-  });
-};
-$('club-invite').onclick = () => busy($('club-invite'), async () => {
-  const code = await club.invite();
-  $('club-made').replaceChildren('Give this code to one person: ', el('b', 'code', code.match(/.{1,4}/g).join(' ')), ' They open Musia, go to Music, scroll to Community and choose “Join with an invitation”.');
-});
-async function showReports() {
-  const box = $('club-reports');
-  box.replaceChildren(el('p', 'help', 'Loading…'));
-  try {
-    const list = await club.reports();
-    box.replaceChildren(...(list.length ? list.map((x) => {
-      const row = el('div', 'reported');
-      row.append(el('b', '', x.title), el('p', 'help', `${x.by}: ${x.reason}`));
-      const fine = el('button', 'quiet', 'It’s fine'), away = el('button', 'danger', 'Remove song');
-      fine.onclick = () => busy(fine, async () => { await club.clearReport(x.id); row.remove(); });
-      away.onclick = () => { if (confirm(`Remove “${x.title}” from the community for everyone?`)) busy(away, async () => { await club.remove(x.song); shelf = null; showReports(); }); };
-      const buttons = el('div', 'buttons');
-      buttons.append(fine, away);
-      row.append(buttons);
-      return row;
-    }) : [el('p', 'help', 'Nothing has been reported.')]));
-  } catch (e) { box.replaceChildren(el('p', 'help', e.message)); }
-}
-
-async function openCommunity(song, card) {
-  if (fetching) return;
-  fetching = true;
-  card.setAttribute('aria-busy', 'true');
-  try {
-    const { score: sc, data } = await club.fetchSong(song.id);
-    await saveScore({ ...sc, by: song.by }, song.id);
-    if (data) await savePaper(song.id, data);
-    await loadMine();
-    const it = itemFor(song.id);
-    if ($('practice').hidden && $('reader').hidden && !document.querySelector('dialog[open]')) {
-      if (it.load) await openPiece(it); else openReader(it);
-      toast(`Shared by ${song.by || 'a member'}. There can be mistakes in it. You can report problems in the options.`, 5000);
-    }
-  } catch (e) {
-    toast(e.message, 5000);
-  }
-  fetching = false;
-  card.removeAttribute('aria-busy');
-}
-
-/** The buttons for sharing, reporting and taking back, in a song's options. */
-async function showSharing(box, it, leaveIt) {
-  box.replaceChildren();
-  if (!club.COMMUNITY) return;
-  if (it.kind === 'mine') {
-    const b = el('button', 'second', 'Share with the community');
-    b.onclick = () => (club.member() ? openGive(it) : openClub());
-    box.append(b);
-  } else if (it.kind === 'shared' && club.member()) {
-    const b = el('button', 'quiet', 'Report a problem');
-    b.onclick = () => {
-      $('complain-text').value = '';
-      $('complain-form').onsubmit = (e) => {
-        e.preventDefault();
-        busy(e.submitter ?? $('complain-form').querySelector('button'), async () => {
-          await club.report(it.id, $('complain-text').value.trim());
-          $('complain').close();
-          toast('Thank you. The report has been sent.');
-        });
-      };
-      $('complain').showModal();
-    };
-    box.append(b);
-    const entry = (await communitySongs()).find((x) => x.id === it.id);
-    if (entry && (entry.mine || club.member()?.admin) && box.isConnected) {
-      const away = el('button', 'danger', 'Remove from the community');
-      away.onclick = () => {
-        if (!confirm(`Remove “${it.title}” from the community for everyone?`)) return;
-        busy(away, async () => { await club.remove(it.id); shelf = null; await deleteScore(it.id); await loadMine(); leaveIt(); toast('Removed'); });
-      };
-      box.append(away);
-    }
-  }
-}
-function openGive(it) {
-  $('give-title').textContent = `Share “${it.title}”`;
-  $('give-form').reset();
-  $('give-form').onsubmit = (e) => {
-    e.preventDefault();
-    const why = new FormData($('give-form')).get('why');
-    busy(e.submitter ?? $('give-form').querySelector('button'), async () => {
-      const { paper, by, ...sc } = it.load ? it.load() : { title: it.title, composer: it.composer };
-      // The fingers someone chose themselves are worth sharing too
-      const mine = progressFor(it.id).fingers ?? {};
-      if (sc.notes) sc.notes = sc.notes.map((n) => (mine[noteKey(n)] ? { ...n, finger: mine[noteKey(n)] } : n));
-      await club.share(sc, paper || it.paper ? await paperOf(it.id) : null, why);
-      shelf = null;
-      $('give').close();
-      toast(`“${it.title}” is now in the community`);
-    });
-  };
-  $('give').showModal();
-}
+$('fetch').addEventListener('close', () => { delete settings.fetching; saveSettings({ quiet: true }); });
 
 // ---------- PDF files ----------
 
-/** Read the notes from a PDF and keep both. A scan has no notes to read, and is kept as it is. */
-async function addPdf(name, data) {
+/** Read the notes from a PDF. A scan has no notes to read, and is kept as it is. */
+async function readPdf(name, data) {
   $('reading-text').textContent = name;
   $('reading-meter').style.transform = 'scaleX(0)';
   $('reading').showModal();
@@ -531,19 +769,17 @@ async function addPdf(name, data) {
     try { pdf = await openPdf(data); } catch (e) {
       throw new Error(e.name === 'PasswordException' ? 'This PDF is locked with a password.' : navigator.onLine ? 'This PDF is damaged and can’t be opened.' : 'Go online once, so that Musia can get its PDF reader.');
     }
-    const file = name.replace(/\.pdf$/i, '').replace(/_+/g, ' ').trim(), own = pdf.title.trim();
-    const title = own.length > 2 && !/untitled|\.\w{3,4}$|microsoft|^score$|^\d+$/i.test(own) ? own : file || 'Untitled';
+    const own = pdf.title.trim();
+    const title = own.length > 2 && !/untitled|\.\w{3,4}$|microsoft|^score$|^\d+$/i.test(own) ? own : '';
     let found = null;
     try { found = await readNotes(pdf, (done) => ($('reading-meter').style.transform = `scaleX(${done})`)); } catch (e) { console.warn('Reading the PDF failed', e); }
     pdf.close();
-    const score = found ? fromBars({ title, composer: '', tempo: found.tempo, notes: [], measures: [], paper: true }, found.bars) : { title, composer: '', paper: true };
-    const id = await saveScore(score);
-    await savePaper(id, data);
+    const score = found ? fromBars({ title, composer: '', tempo: found.tempo, notes: [], measures: [], paper: true }, found.bars) : null;
     if (found) {
       const n = found.doubtful.length;
-      toast(`Read ${found.bars.length} bars.${n ? ` Musia is unsure about ${n} of them, marked with “?”.` : ''} Compare with the PDF at the top if something sounds wrong.`, 8000);
-    } else toast('This PDF is a scan or picture, so Musia can show it but not listen along.', 8000);
-    return id;
+      toast(`Read ${found.bars.length} bars.${n ? ` Musia is unsure about ${n} of them, marked with “?”.` : ''}`, 6000);
+    } else toast('This PDF is a scan or picture, so Musia can show it but not listen along.', 6000);
+    return { score, data };
   } finally {
     $('reading').close();
   }
@@ -584,19 +820,12 @@ function dropPages() {
 
 function openReader(it) {
   $('library').hidden = true;
+  $('stats').hidden = true;
   $('reader').hidden = false;
   $('reader-title').textContent = it.title;
-  updateProgress(it.id, { last: Date.now() });
+  note(it, { last: Date.now(), paper: true, notes: false });
   showPages($('reader-pages'), it.id);
-  const close = () => { $('reader').hidden = true; dropPages(); showLibrary(); };
-  showSharing($('reader').querySelector('.sharing'), it, close);
-  $('reader-back').onclick = close;
-  $('reader-remove').onclick = async () => {
-    if (!confirm(`Delete “${it.title}” from this device? This can’t be undone.`)) return;
-    await deleteScore(it.id);
-    await loadMine();
-    close();
-  };
+  $('reader-back').onclick = () => { $('reader').hidden = true; dropPages(); if (statsOf) openStats(statsOf); else showLibrary(); };
 }
 
 // ---------- Chords by listening ----------
@@ -690,16 +919,14 @@ async function workOut(rec) {
   $('song-name').value = wantedSong;
   $('hear-go').onclick = async () => {
     score.title = $('song-name').value.trim() || 'Chords by ear';
-    let it;
+    let id;
     try {
-      const id = await saveScore(score);
-      await loadMine();
-      it = itemFor(id);
-    } catch { /* reported below */ }
-    if (!it) return toast('The song couldn’t be saved on this phone.', 5000);
-    query = $('search').value = '';
+      id = await cloud.addSong({ title: score.title, score });
+      await saveScore(score, id);
+      updateProgress(id, { title: score.title, composer: '', mine: true, added: Date.now() });
+    } catch (e) { return toast(e.message, 5000); }
     $('hear').close();
-    openPiece(it);
+    openSong({ id, title: score.title, composer: '', kind: 'song', mine: true });
   };
 }
 $('hear').addEventListener('close', () => {
@@ -709,6 +936,45 @@ $('hear').addEventListener('close', () => {
   mic.stop();
   keepAwake(false);
 });
+
+const HANDS = { L: 'Left hand', RL: 'Both hands', R: 'Right hand' };
+
+/** Where to carry on: 0 when the last run was finished. */
+const resumeBar = (it, sc) => (it.random ? 0 : Math.min(progressFor(it.id).bar ?? 0, sc.measures.length - 1));
+
+// ---------- Choosing what to play ----------
+
+/** What was chosen last time, as far as it fits the piece. */
+function startingOptions(it, sc) {
+  const saved = progressFor(it.id);
+  const has = (h) => sc.notes.some((n) => n.hand === h);
+  const both = has('R') && has('L');
+  const o = { hands: both ? saved.hands ?? 'RL' : has('R') ? 'R' : 'L', part: saved.part ?? 'all', both };
+  if (!chosenNotes(sc, o.hands, o.part).length) o.part = 'all';
+  return o;
+}
+
+const choice = (name) => document.querySelector(`[data-opt=${name}]`).children;
+function showChoices() {
+  for (const b of choice('hands')) {
+    b.setAttribute('aria-pressed', b.dataset.v === opts.hands);
+    b.disabled = !opts.both && b.dataset.v !== opts.hands;
+  }
+  for (const b of choice('part')) {
+    b.setAttribute('aria-pressed', b.dataset.v === opts.part);
+    // Looks switched off, but can be tapped to find out why
+    b.setAttribute('aria-disabled', b.dataset.v === 'chords' && !chosenNotes(score, opts.hands, 'chords').length);
+  }
+  $('speed-now').textContent = `${Math.round(opts.speed * 100)}%`;
+}
+for (const name of ['hands', 'part']) for (const b of choice(name)) b.onclick = () => {
+  if (opts[name] === b.dataset.v) return;
+  if (b.getAttribute('aria-disabled') === 'true') return toast(`There are no chords in ${opts.hands === 'RL' ? 'this piece' : `the ${HANDS[opts.hands].toLowerCase()} here`}, only one note at a time`);
+  opts[name] = b.dataset.v;
+  if (!chosenNotes(score, opts.hands, opts.part).length) opts.part = 'all';
+  updateProgress(item.id, { hands: opts.hands, part: opts.part });
+  keepGoing();
+};
 
 // ---------- Practice ----------
 
@@ -749,7 +1015,7 @@ for (const b of document.querySelectorAll('.cable-go')) b.onclick = async () => 
 
 let item, score, session, opts;
 let chosen = new Set(); // the notes being practised
-let visit; // this sitting's line in the history
+let visit; // this sitting, for the statistics
 let mode = 'idle'; // idle | practise | listen
 let clock = 0, wakeUntil = 0, lastPos = null, lastHit = 0, unsaved = 0;
 let screenLock = null;
@@ -898,7 +1164,6 @@ async function openPiece(it, { sc = it.load(), fromStart = false } = {}) {
   item = it;
   score = withOwnNotes(sc);
   opts = { ...startingOptions(it, sc), speed: progressFor(it.id).speed ?? 1, from: 0, to: sc.measures.length - 1, loop: false };
-  visit = { t: Date.now(), s: 0, acc: null, done: false };
   mode = 'idle';
   $('library').hidden = true;
   $('practice').hidden = false;
@@ -925,6 +1190,7 @@ function newSession() {
     return newSession();
   }
   session = s;
+  visit = newVisit();
   stopLook();
   const notes = chosenNotes(score, opts.hands, opts.part);
   chosen = new Set(notes);
@@ -963,11 +1229,6 @@ function say(text) { $('status-text').textContent = text; }
 async function startPractice() {
   stopListening();
   stopLook();
-  if (item.keep) {
-    item.keep().then(loadMine, () => toast('The song couldn’t be saved on this phone, so it won’t be in Sessions later.', 5000));
-    item.keep = null;
-    item.kind = 'saved';
-  }
   if (session.done) { newSession(); }
   $('start').disabled = true;
   try {
@@ -1006,14 +1267,17 @@ function pause(message = '') {
 /** Runs at every pause, because iOS can close the app at any moment after that. */
 function savePractice() {
   if (mode !== 'practise') return;
-  if (unsaved > 1) addPractice(unsaved);
-  visit.s += unsaved;
+  const p = progressFor(item.id);
+  visit.seconds += unsaved;
+  updateProgress(item.id, { last: Date.now(), bar: session.done ? 0 : session.bar, seconds: (p.seconds ?? 0) + unsaved });
   unsaved = 0;
-  Object.assign(visit, { hands: opts.hands, part: opts.part, done: session.done });
-  if (session.passed) visit.acc = session.result.accuracy;
-  updateProgress(item.id, { last: Date.now(), bar: session.done ? 0 : session.bar });
-  if (session.passed) saveVisit(item.id, { ...visit, s: Math.round(visit.s) });
+  // A few notes say little about accuracy
+  const r = session.passed >= 4 ? session.result : null;
+  Object.assign(visit, { hands: opts.hands, part: opts.part, done: session.done, acc: r?.accuracy ?? null, acc_l: r?.left ?? null, acc_r: r?.right ?? null });
+  if (visit.seconds >= 1 || r) saveSitting({ ...visit, seconds: Math.round(visit.seconds) });
 }
+/** Each run through the music is a sitting of its own, with its own choices and accuracy. */
+const newVisit = () => ({ id: crypto.randomUUID(), song: item.id, at: Date.now(), seconds: 0, hands: opts.hands, part: opts.part, acc: null, acc_l: null, acc_r: null, done: false });
 
 function finish() {
   const full = session.complete && opts.from === 0 && opts.to === score.measures.length - 1;
@@ -1050,9 +1314,9 @@ $('leave').onclick = () => { $('finish').close(); leave(); };
 function leave() {
   pause();
   dropPages();
-  if (visit.acc !== null) tab = 'sessions'; // something was played, so it is at the top there
-  showLibrary();
-  scrollTo(0, 0);
+  $('practice').hidden = true;
+  if (statsOf) openStats(statsOf);
+  else showLibrary();
 }
 
 // Listening to the app play it
@@ -1190,16 +1454,7 @@ $('options-open').onclick = () => {
   $('piano-row').hidden = !settings.sounds.length;
   $('piano').replaceChildren(...pianos().map((p) => new Option(p.name, p.id)));
   $('piano').value = settings.sound;
-  const p = progressFor(item.id), log = (p.log ?? []).slice(-5).reverse();
-  $('past').hidden = !log.length;
-  $('log').replaceChildren(...log.map((v) => {
-    const li = el('li');
-    li.append(el('span', '', dayText(v.t)), el('span', '', playingText(v)), el('span', '', `${Math.max(1, Math.round(v.s / 60))} min`), el('b', '', v.acc === null ? '' : `${v.acc}%`));
-    return li;
-  }));
-  $('forget').hidden = !p.last;
-  $('remove').hidden = !['mine', 'saved', 'shared'].includes(item.kind);
-  showSharing($('options').querySelector('.sharing'), item, () => { $('options').close(); showLibrary(); });
+  $('part-select').value = opts.part;
   $('options').showModal();
   $('options').scrollTop = 0;
 };
@@ -1209,18 +1464,11 @@ $('restart').onclick = () => {
   newSession();
   sayState();
 };
-$('forget').onclick = () => {
-  if (!confirm(`Remove “${item.title}” from Sessions? Its history and best score are deleted too.`)) return;
-  forget(item.id);
-  $('options').close();
-  showLibrary();
-};
-$('remove').onclick = async () => {
-  if (!confirm(`Delete “${item.title}” from this phone? This can’t be undone.`)) return;
-  await deleteScore(item.id);
-  await loadMine();
-  $('options').close();
-  showLibrary();
+$('part-select').onchange = (e) => {
+  if (e.target.value === 'chords' && !chosenNotes(score, opts.hands, 'chords').length) { e.target.value = opts.part; return toast('There are no chords here, only one note at a time'); }
+  opts.part = e.target.value;
+  updateProgress(item.id, { part: opts.part });
+  keepGoing();
 };
 $('speed').oninput = (e) => {
   opts.speed = e.target.value / 100;
@@ -1531,11 +1779,10 @@ function drawViews() {
 
 // ---------- Start-up ----------
 
-dark.addEventListener('change', () => { readTheme(); if ($('practice').hidden) showLibrary(); else redraw(); });
+dark.addEventListener('change', () => { readTheme(); if (!$('library').hidden) showList({ keepOpen: true }); else redraw(); });
 
 const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 const iOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
-$('install').hidden = standalone || !iOS || settings.hideInstall;
 $('install-hide').onclick = () => { settings.hideInstall = true; saveSettings(); $('install').hidden = true; };
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -1544,12 +1791,21 @@ $('names').checked = settings.names;
 $('fingers').checked = settings.fingers;
 applyLabels();
 setView(settings.view);
-showLibrary();
-loadMine().then(() => { if ($('practice').hidden && mine.length) showList(); });
+start();
 cable.reconnect();
+
+async function start() {
+  try {
+    const link = await cloud.fromLink();
+    if (link === 'recovery') return showSignIn('newpass');
+    if (link) return enter('Your email address is confirmed. Welcome to Musia');
+  } catch (e) { return showSignIn('in', e.message); }
+  if (cloud.user()) enter();
+  else showSignIn('in');
+}
 // The app was closed while the player was getting a song from MuseScore
 if (settings.fetching && FEATURES.musescore) {
   const { wanted, t } = settings.fetching;
-  if (Date.now() - t < 36e5) { openTab('music'); openFetch(wanted); showFetched(true); } else delete settings.fetching;
+  if (Date.now() - t < 36e5) { openTab('mine'); openFetch(wanted); showFetched(true); } else delete settings.fetching;
 }
 requestAnimationFrame(frame);
