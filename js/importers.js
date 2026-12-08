@@ -1,5 +1,6 @@
 // Turn MIDI (.mid) and MusicXML (.musicxml, .xml, .mxl) files into scores.
 import { TPQ, finish, spell, toMidi } from './model.js';
+import { parseAbc, parseMscx } from './formats.js';
 
 export const isPdf = (buffer) => String.fromCharCode(...new Uint8Array(buffer, 0, Math.min(4, buffer.byteLength))) === '%PDF';
 
@@ -10,17 +11,19 @@ export async function importFile(name, buffer) {
   let score;
   if (tag === 'MThd') score = parseMidi(bytes);
   else if (tag === '%PDF') throw new Error('This is a PDF file.');
-  else if (/\.msc[zx]$/i.test(name)) throw new Error('This is a MuseScore file. Export it as MusicXML first.');
+  else if (/\.mscz$/i.test(name) || (tag.startsWith('PK') && /\.msc/i.test(name))) score = parseMscx(await readZip(bytes, /\.mscx$/i));
+  else if (/\.mscx$/i.test(name)) score = parseMscx(new TextDecoder().decode(bytes));
   else if (/\.(mp3|m4a|wav)$/i.test(name)) throw new Error('This is a sound recording. Use a PDF, MusicXML or MIDI file, or learn the chords by listening.');
-  else if (tag.startsWith('PK')) score = parseMusicXml(await readMxl(bytes));
+  else if (tag.startsWith('PK')) score = parseMusicXml(await readZip(bytes));
   else {
     const utf16 = (bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff);
     const enc = utf16 ? (bytes[0] === 0xff ? 'utf-16le' : 'utf-16be') : 'utf-8';
     const text = new TextDecoder(enc).decode(bytes);
-    if (!/<score-(partwise|timewise)/.test(text)) {
-      throw new Error('This isn’t a PDF, MIDI or MusicXML file. Look for a file ending in .pdf, .mid, .musicxml or .mxl.');
-    }
-    score = parseMusicXml(text);
+    if (/<museScore/.test(text)) score = parseMscx(text);
+    else if (/\.abc$/i.test(name) || /^\s*(%.*\n\s*)*X:/m.test(text.slice(0, 2000))) score = parseAbc(text);
+    else if (!/<score-(partwise|timewise)/.test(text)) {
+      throw new Error('This isn’t a file Musia can read. Use a PDF, a picture, MusicXML (.musicxml, .mxl), MIDI (.mid), MuseScore (.mscz) or ABC (.abc).');
+    } else score = parseMusicXml(text);
   }
   if (!score.notes.length) throw new Error('This file has no piano notes in it.');
   score.title ||= base;
@@ -308,7 +311,7 @@ function playOrder(bars) {
 }
 
 /** .mxl is a zip; find the score inside and unpack it. */
-async function readMxl(b) {
+async function readZip(b, want = null) {
   const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
   let e = b.length - 22;
   while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
@@ -328,6 +331,11 @@ async function readMxl(b) {
     if (f.method === 0) return new TextDecoder().decode(data);
     return new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
   };
+  if (want) {
+    const name = Object.keys(files).find((n) => want.test(n));
+    if (!name) throw new Error('There is no score inside this file.');
+    return read(files[name]);
+  }
   const container = files['META-INF/container.xml'];
   const listed = container && /full-path="([^"]+)"/.exec(await read(container))?.[1];
   const name = files[listed] ? listed : Object.keys(files).find((n) => /\.(musicxml|xml)$/i.test(n) && !n.startsWith('META-INF'));

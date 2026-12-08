@@ -21,7 +21,7 @@ It needs iOS 16.4 or newer and works offline after the first visit. When the fil
 
 ## Finding your way around
 
-- **My Music** has the music you played (**History**), **Liked** and **Uploads**, latest first. **Upload** takes a PDF, MusicXML or MIDI file and asks for its name, its composer, the piano sound to play it with (you can listen first) and whether to share it with the Community. **Edit** shows a button on each song to take it out.
+- **My Music** has the music you played (**History**), **Liked** and **Uploads**, latest first. **Upload** takes a PDF, picture, MusicXML, MIDI, MuseScore or ABC file and asks for its name, its composer, the piano sound to play it with (you can listen first) and whether to share it with the Community. **Edit** shows a button on each song to take it out.
 - **Browse** has everything there is to play: music shared by others (marked *Community*), Musia's own pieces and exercises, and about 1,900 free scores online. The triangle plays a song from the beginning, so you can hear which one it is. Tap a song for **Play**, **Add to Practice** and the heart, which likes it.
 - **Practice** has the songs you are working on, and **Edit** takes them out again. Tapping one shows your accuracy with each hand and both together, the time you spent on it, per day and since last time, and **Keep Practicing**.
 
@@ -45,9 +45,11 @@ On a computer with Chrome or Edge, plug the keyboard in with a USB cable (most h
 
 ## Add your own music
 
-**Upload** in My Music takes `.pdf`, `.mid`, `.musicxml`, `.xml` and `.mxl`.
+**Upload** in My Music takes PDF, pictures, MusicXML (`.musicxml`, `.xml`, `.mxl`), MIDI (`.mid`), MuseScore (`.mscz`, `.mscx`, from MuseScore 3 and 4) and ABC notation (`.abc`).
 
 - **PDF:** Musia reads the notes from sheet music that was made on a computer. Bars it is unsure about are marked with “?”, and the original stays available under *PDF*. It doesn't understand everything: grace notes, ornaments, octave signs and first and second endings are left out or played as written. Scans and photos have no notes to read, so they can only be shown.
+- **Pictures** (JPEG, PNG, HEIC and others): choose several at once for the pages of one piece. They are kept as a PDF to look at. Musia can't read notes from pictures, so it doesn't listen along.
+- **MuseScore** and **ABC** files are read note for note. In ABC, the first voice is the right hand and the second the left.
 - **MusicXML** gives the best result. MIDI files don't contain note spelling or fingering, and sometimes not which hand plays what.
 
 ## Accounts and the Community
