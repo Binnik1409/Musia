@@ -42,6 +42,7 @@ jobs:
           mkdir -p /tmp/try && cd /tmp/try
           curl -sSfL -o clean.pdf https://www.mutopiaproject.org/ftp/BachJS/BWV772/bach-invention-01/bach-invention-01-a4.pdf
           # The same page as a slightly crooked, blurry photo
+          sudo apt-get install -y -qq poppler-utils > /dev/null
           pdftoppm -f 1 -l 1 -r 150 -png clean.pdf page
           convert page-1.png -rotate 1.5 -blur 0x0.8 -attenuate 0.3 +noise Gaussian -quality 80 photo.jpg
           sudo sed -i "/pattern=\"PDF\"/d" /etc/ImageMagick-6/policy.xml
