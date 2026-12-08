@@ -17,7 +17,7 @@ const MINUTES = 15; // the longest one upload may take
 
 function run(cmd, args, minutes) {
   return new Promise((done) => {
-    const p = spawn(cmd, args, { stdio: 'ignore', env: { ...process.env, JAVA_TOOL_OPTIONS: '-Djava.awt.headless=true -Xmx5g' } });
+    const p = spawn(cmd, args, { stdio: process.env.SHOW_LOG ? 'inherit' : 'ignore', env: { ...process.env, JAVA_TOOL_OPTIONS: '-Djava.awt.headless=true -Xmx5g' } });
     const t = setTimeout(() => p.kill('SIGKILL'), minutes * 60000);
     p.on('close', (code) => { clearTimeout(t); done(code); });
     p.on('error', () => { clearTimeout(t); done(-1); });

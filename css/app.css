@@ -175,6 +175,7 @@ a.second { display: inline-flex; align-items: center; color: inherit; text-decor
 .song-text b, .song-text small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .song-text b { font-size: 17px; line-height: 1.25; font-weight: 700; }
 .song-text small { font-size: 14px; color: var(--soft); }
+.song-text small.reading { color: var(--action); font-style: italic; }
 .tag { flex: none; padding: 2px 7px; border-radius: 6px; background: #f6dfae; color: #4d3500; font-size: 12px; font-weight: 700; }
 @media (prefers-color-scheme: dark) { .tag { background: #4d3a10; color: #ffe1a1; } }
 #library .hear { flex: none; width: 52px; height: 52px; margin-right: 5px; display: grid; place-items: center; border-radius: 50%; color: var(--ink); }

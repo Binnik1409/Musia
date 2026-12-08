@@ -136,6 +136,7 @@ function sync({ pull = true } = {}) {
         if (takeOver(fresh)) { applyLabels(); useSound(); }
         if (!fresh.settings) saveSettings(); // a new account takes over the pianos tuned on this device
         lastSync = Date.now();
+        checkReadings();
         if (!$('library').hidden && !document.querySelector('dialog[open]')) showList({ keepOpen: true });
       }
     } catch (e) {
@@ -149,6 +150,49 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) sync({ pull: false });
   else if (Date.now() - lastSync > 60000) sync();
 });
+
+// ---------- Reading the notes from sheet music ----------
+// Uploaded sheet music is read by Audiveris on the server side, which takes a few minutes.
+// Meanwhile the upload says "Reading the notes…", and Musia checks back now and then.
+const READING = ['waiting', 'working'];
+let readTimer = 0;
+async function startReading(id) {
+  updateProgress(id, { reading: 'waiting', readSince: Date.now() });
+  try { await cloud.readSheet(id); } catch (e) { updateProgress(id, { reading: undefined }); throw e; }
+  clearTimeout(readTimer);
+  readTimer = setTimeout(checkReadings, 60000);
+}
+async function checkReadings() {
+  clearTimeout(readTimer);
+  const waiting = entries().filter((e) => READING.includes(e.reading));
+  if (!waiting.length || !cloud.user()) return;
+  let now;
+  try { now = await cloud.readings(waiting.map((e) => e.id)); } catch { now = {}; }
+  let changed = false;
+  for (const e of waiting) {
+    const r = now[e.id];
+    if (!r) continue;
+    if (r.reading === 'done') {
+      fetched.delete(e.id);
+      await deleteScore(e.id).catch(() => {});
+      try {
+        const f = await cloud.fetchSong(e.id);
+        await saveScore({ ...f.score, ...(e.sound && { sound: e.sound }) }, e.id);
+        updateProgress(e.id, { reading: undefined, notes: true });
+        toast(`“${e.title}” is ready to play`, 5000);
+      } catch { continue; }
+      changed = true;
+    } else if (r.reading === 'failed') {
+      updateProgress(e.id, { reading: undefined });
+      toast(`Musia couldn’t find notes in “${e.title}”. A sharper, straighter picture may help.`, 7000);
+      changed = true;
+    } else if (r.reading === 'waiting' && Date.now() - (r.at ?? 0) > 15 * 60000) {
+      cloud.readSheet(e.id).catch(() => {}); // the runner never came: wake it again
+    }
+  }
+  if (changed && !$('library').hidden && !document.querySelector('dialog[open]')) showList({ keepOpen: true });
+  if (entries().some((e) => READING.includes(e.reading))) readTimer = setTimeout(checkReadings, 30000);
+}
 
 /** Practice history and songs from before accounts move into the account, once. */
 async function handOver() {
@@ -222,14 +266,14 @@ async function findItem(id) {
   }
   if (id.startsWith('song-')) {
     const shared = (await communitySongs()).find((s) => s.id === id);
-    return { id, title: e.title || shared?.title || 'Untitled', composer: e.composer ?? shared?.composer ?? '', kind: 'song', community: !!shared, by: shared?.by, mine: !!e.mine || !!shared?.mine, paper: e.paper ?? shared?.paper, notes: e.notes ?? shared?.notes ?? true };
+    return { id, title: e.title || shared?.title || 'Untitled', composer: e.composer ?? shared?.composer ?? '', kind: 'song', community: !!shared, by: shared?.by, mine: !!e.mine || !!shared?.mine, paper: e.paper ?? shared?.paper, notes: e.notes ?? shared?.notes ?? true, reading: e.reading };
   }
   return null;
 }
 const itemFromEntry = (e) => {
   const b = builtIns.find((p) => p.id === e.id);
   if (b) return b;
-  return { id: e.id, title: e.title || 'Untitled', composer: e.composer ?? '', kind: e.id.startsWith('web-') ? 'online' : 'song', mine: !!e.mine, community: !!e.community, paper: e.paper, notes: e.notes ?? true };
+  return { id: e.id, title: e.title || 'Untitled', composer: e.composer ?? '', kind: e.id.startsWith('web-') ? 'online' : 'song', mine: !!e.mine, community: !!e.community, paper: e.paper, notes: e.notes ?? true, reading: e.reading };
 };
 
 /** The notes of a song, from this device if it is kept here, otherwise from the internet. */
@@ -349,7 +393,8 @@ function songRow(it, { stats = false } = {}) {
   const main = el('button', 'song-main');
   const text = el('span', 'song-text');
   text.append(el('b', '', it.title));
-  if (it.composer) text.append(el('small', '', it.composer));
+  if (READING.includes(it.reading)) text.append(el('small', 'reading', 'Reading the notes…'));
+  else if (it.composer) text.append(el('small', '', it.composer));
   main.append(text);
   if (it.community) main.append(el('span', 'tag', 'Community'));
   const hear = el('button', 'hear');
@@ -697,6 +742,14 @@ function openAdd({ it = null, file = '', score: sc = null, data = null, name = f
   $('add-share-help').hidden = !shared;
   $('add-go').textContent = it ? 'Save' : 'Save to My Music';
   $('add-delete').hidden = !it;
+  const own = it && progressFor(it.id).mine && (it.paper || progressFor(it.id).paper);
+  $('add-read').hidden = !own || READING.includes(progressFor(it?.id ?? '').reading);
+  $('add-read').onclick = () => busy($('add-read'), async () => {
+    await startReading(it.id);
+    $('add').close();
+    showList({ keepOpen: true });
+    toast('Musia is reading the notes again. It takes a few minutes.', 5000);
+  });
   $('add-share').onchange = () => ($('add-share-help').hidden = !$('add-share').checked);
   // The sound, and a way to hear the music with it before saving
   const canHear = it ? progressFor(it.id).notes !== false : !!sc;
@@ -740,7 +793,8 @@ function openAdd({ it = null, file = '', score: sc = null, data = null, name = f
         updateProgress(id, { title, composer, mine: true, community, added: Date.now(), ...(data && { paper: true }), ...(!sc && { notes: false }) });
         shelf = null;
         $('add').close();
-        toast(community ? `“${title}” is in your music, and in Browse for everyone` : `“${title}” is in your music`, 4000);
+        if (data) await startReading(id).catch(() => toast('Musia couldn’t start reading the notes. Try “Read the notes again” under Edit.', 6000));
+        toast(data ? `“${title}” is in your music. Musia is reading the notes, which takes a few minutes.` : community ? `“${title}” is in your music, and in Browse for everyone` : `“${title}” is in your music`, 5000);
       }
       openRow = null;
       mineView = 'uploads';
@@ -873,10 +927,6 @@ async function readPdf(name, data) {
     try { found = await readNotes(pdf, (done) => ($('reading-meter').style.transform = `scaleX(${done})`)); } catch (e) { console.warn('Reading the PDF failed', e); }
     pdf.close();
     const score = found ? fromBars({ title, composer: '', tempo: found.tempo, notes: [], measures: [], paper: true }, found.bars) : null;
-    if (found) {
-      const n = found.doubtful.length;
-      toast(`Read ${found.bars.length} bars.${n ? ` Musia is unsure about ${n} of them, marked with “?”.` : ''}`, 6000);
-    } else toast('This PDF is a scan or picture, so Musia can show it but not listen along.', 6000);
     return { score, data };
   } finally {
     $('reading').close();

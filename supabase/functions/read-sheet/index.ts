@@ -79,6 +79,8 @@ Deno.serve(async (req) => {
   if (body.do === 'done') {
     const score = checked(body.score);
     if (!score) return answer({ error: 'bad score' }, 400);
+    const { data: old } = await db.from('songs').select('sound:score->sound').eq('id', body.song).maybeSingle();
+    if (typeof old?.sound === 'string') score.sound = old.sound; // keep the piano sound the uploader chose
     await db.from('songs').update({ score, reading: 'done', read_at: new Date().toISOString(), read_why: null }).eq('id', body.song).eq('reading', 'working');
     return answer({ ok: true });
   }
