@@ -129,8 +129,8 @@ export class Teacher {
     } else if (this.state === 'release') {
       // Wait until the note and its echo have died away, so the next try never hears this one
       if (passed > 0.4 && (peak < Math.max(this.held * 0.05, this.noisePeak * 3) || passed > 4)) {
-        // The softness and the chords only fine-tune, so don't get stuck there
-        if (this.problem && !((this.#chord || this.task.soft) && this.tries >= 3)) this.#go('play');
+        // The softness and the chords only fine-tune, so don't get stuck there; and never on a single key either
+        if (this.problem && this.tries < ((this.#chord || this.task.soft) ? 3 : 4)) this.#go('play');
         else this.#next();
       }
     }
@@ -140,7 +140,8 @@ export class Teacher {
     const { sound, noise, before, task } = this;
     // Take away the room and whatever was still ringing from the note before
     for (let b = 0; b < sound.length; b++) sound[b] = b < 4 ? 0 : Math.max(0, sound[b] - Math.max(noise[b], before[b] * 0.7));
-    const note = measure(sound, task.midis[0], this.sr, this.notes.length ? this.#tune() : null);
+    // After two refusals, trust the player: they know which key they pressed
+    const note = measure(sound, task.midis[0], this.sr, this.notes.length ? this.#tune() : null, this.tries >= 2);
     if (task.soft) {
       if (note.problem === 'other') return note;
       this.softest = this.peak;
