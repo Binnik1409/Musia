@@ -24,6 +24,7 @@
     <p class="brand">Musia</p>
     <h1 id="signin-title">Sign in</h1>
     <form id="signin-form" novalidate>
+      <label class="choice" id="signin-invite-row"><span>Invitation code</span><input id="signin-invite" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20"></label>
       <label class="choice" id="signin-name-row"><span>Your name, as others will see it</span><input id="signin-name" autocomplete="nickname" maxlength="40"></label>
       <label class="choice" id="signin-email-row"><span>Email</span><input id="signin-email" type="email" autocomplete="email" autocapitalize="off" spellcheck="false" inputmode="email"></label>
       <label class="choice" id="signin-password-row"><span id="signin-password-label">Password</span><input id="signin-password" type="password" autocomplete="current-password" minlength="8"></label>
@@ -231,6 +232,10 @@
   <label class="choice"><span>Your name, as others see it</span><input id="account-name" maxlength="40" autocomplete="nickname"></label>
   <p id="account-sync" class="help"></p>
   <div id="account-admin" hidden>
+    <h4>Invite friends</h4>
+    <p class="help">Musia is for invited people only. Each code works for one person, for 30 days.</p>
+    <button id="invite-make" class="second">Make an invitation code</button>
+    <p id="invite-made" class="help"></p>
     <h4>Reported songs</h4>
     <div id="account-reports"></div>
   </div>

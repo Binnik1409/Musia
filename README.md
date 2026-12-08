@@ -59,7 +59,8 @@ Everything is kept in a [Supabase](https://supabase.com) project, named in `js/c
 1. Open **SQL Editor**, paste [`supabase/app.sql`](supabase/app.sql) and choose **Run**. It makes the tables and the rules for who may see what.
 2. In **Authentication → URL Configuration**, set the **Site URL** to the app's address, so that the links in emails lead back to it.
 3. Supabase's own email service only writes to members of the project's team. For everyone else to confirm their address, set up an email service under **Authentication → Emails → SMTP Settings**. Until then, switch off **Confirm email** under **Authentication → Sign In / Providers → Email**.
-4. To make someone an admin, set `admin` to true for them in the `profiles` table. Admins see reported songs under the account button, and can remove any Community song.
+4. Paste and run [`supabase/invites.sql`](supabase/invites.sql) too: then a new account needs an invitation code. Admins make codes under the account button.
+5. To make someone an admin, set `admin` to true for them in the `profiles` table. Admins see reported songs under the account button, and can remove any Community song.
 
 Uploaded music is private, unless its uploader shares it with the Community. Others see it in Browse, marked *Community*, and can report it if it shouldn't be shared.
 
