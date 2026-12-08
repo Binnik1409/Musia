@@ -7,7 +7,7 @@ import { MAX_HZ, N } from './spectrum.js';
 
 const PARTIALS = 20;
 const STIFF = 0.0003; // how much sharper than pure the overtones of a piano string are
-const CLIMB = 0.8; // how nearly a higher key must explain a sound to be preferred, see measure()
+const CLIMB = 0.9; // how nearly a higher key must explain a sound to be preferred, see measure()
 
 /** Strength of overtone h for an ordinary piano. */
 function usual(midi, h, f) {
@@ -103,18 +103,23 @@ export function measure(mag, midi, sr, tune = null) {
   }
   // A key an octave or a twelfth lower has every overtone of the one played, and a few more. If a higher key
   // explains nearly as much, that is the one that was played: otherwise "too far to the left" would point the wrong way
+  // The key that was asked for is the likeliest, so it needs less to win back from a key below it
+  if ([12, 19, 24, 28].includes(midi - best) && own > fitOf(best) * 0.8) best = midi;
   for (let moved = true; moved && best !== midi;) {
     moved = false;
     for (const up of [28, 24, 19, 12]) {
       if (fitOf(best + up) > fitOf(best) * CLIMB) { best += up; moved = true; break; }
     }
   }
-  if (best !== midi) return { problem: 'other', by: best - midi };
-  if (own < 0.45) return { problem: 'unclear' };
+  // Only name another key when it really explains the sound
+  if (best !== midi && fitOf(best) >= 0.45) return { problem: 'other', by: best - midi };
+  if (best !== midi || own < 0.45) return { problem: 'unclear' };
   // A key whose own pitch is the 2nd or 3rd overtone leaves the ones in between empty; an octave too low fills the gaps
   const odd = fitAs(midi, first, 2, 1), between = fitAs(midi, first, 3, 1) + fitAs(midi, first, 3, 2);
-  if (odd < 0.02 * own) return { problem: 'other', by: 12 };
-  if (between < 0.02 * own) return { problem: 'other', by: 19 };
+  // Through a phone, low keys can have almost nothing on their own pitch and the odd overtones, so only refuse
+  // when those are really empty
+  if (odd < 0.003 * own) return { problem: 'other', by: 12 };
+  if (between < 0.003 * own) return { problem: 'other', by: 19 };
   if (fitAs(midi, first, 1, 0.5) > 0.3 * own) return { problem: 'other', by: -12 };
 
   let f0 = freqOf(midi, a4), stiff = first, found, loudest;
