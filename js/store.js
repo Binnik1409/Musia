@@ -133,6 +133,14 @@ export const saveScore = async (score, id) => {
   navigator.storage?.persist?.().catch(() => {});
   return id;
 };
+/** Copies of uploads that the account no longer has (deleted here, or on another device) go too. */
+export async function pruneScores() {
+  const kept = await run('readonly', (s) => s.getAllKeys()).catch(() => []);
+  const papers = await run('readonly', (s) => s.getAllKeys(), 'papers').catch(() => []);
+  for (const id of new Set([...kept, ...papers])) {
+    if (/^(song|my)-/.test(id) && !library[id]) await deleteScore(id).catch(() => {});
+  }
+}
 export const deleteScore = async (id) => {
   await run('readwrite', (s) => s.delete(id));
   await run('readwrite', (s) => s.delete(id), 'papers');
