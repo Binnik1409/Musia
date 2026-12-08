@@ -23,7 +23,7 @@ jobs:
           node-version: 22
       - uses: actions/cache@v4
         with:
-          path: ~/audiveris
+          path: ~/audiveris/*.deb
           key: audiveris-${{ env.AUDIVERIS_VERSION }}-ubuntu24.04
       - name: Install Audiveris
         env:
@@ -31,7 +31,10 @@ jobs:
         run: |
           mkdir -p ~/audiveris
           ls ~/audiveris/*.deb 2>/dev/null || gh release download "$AUDIVERIS_VERSION" -R Audiveris/audiveris -p '*ubuntu24.04*x86_64.deb' -D ~/audiveris
-          sudo apt-get install -y -qq ~/audiveris/*.deb > /dev/null
+          # Unpack it rather than install it: the installer sets up a desktop we don't have
+          dpkg-deb -x ~/audiveris/*.deb ~/audiveris/root
+          echo "AUDIVERIS=$HOME/audiveris/root/opt/audiveris/bin/Audiveris" >> "$GITHUB_ENV"
+          "$HOME/audiveris/root/opt/audiveris/bin/Audiveris" -batch -version || true
           cd tools/read-sheet && npm install --no-audit --no-fund --silent
       - name: Try it on public-domain music
         if: github.event_name == 'push'
