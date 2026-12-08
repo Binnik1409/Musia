@@ -46,7 +46,7 @@
     </div>
   </header>
   <main class="wide">
-    <div class="heading"><h1 id="heading"></h1><button id="upload" class="second" hidden><svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>Upload</button></div>
+    <div class="heading"><h1 id="heading"></h1><span class="heading-buttons"><button id="edit" class="second" hidden>Edit</button><button id="upload" class="second" hidden><svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>Upload</button></span></div>
     <aside id="install" hidden>
       <p><strong>Put Musia on your home screen.</strong> In Safari, tap the Share button, then “Add to Home Screen”. It then opens full screen.</p>
       <button id="install-hide" class="quiet">Hide</button>
@@ -134,7 +134,8 @@
   <div class="row"><span>Section</span>
     <span class="section">bar <select id="from" aria-label="From bar"></select> to <select id="to" aria-label="To bar"></select></span></div>
   <label class="row"><span>Repeat the section</span><input type="checkbox" id="loop" class="switch"></label>
-  <label class="row" id="piano-row"><span>Piano</span><select id="piano"></select></label>
+  <label class="row"><span>Sound when Musia plays</span><select id="sound-select"></select></label>
+  <label class="row" id="piano-row"><span>Piano Musia listens to</span><select id="piano"></select></label>
   <label class="row"><span>Show note names</span><input type="checkbox" id="names" class="switch"></label>
   <label class="row"><span>Show finger numbers</span><input type="checkbox" id="fingers" class="switch"></label>
   <label class="row" id="size-row"><span>Size of your hands</span><select id="hand-size"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select></label>
@@ -212,14 +213,12 @@
     <p id="add-file" class="help"></p>
     <label class="choice"><span>Name of the music</span><input id="add-name" maxlength="200" autocomplete="off" required></label>
     <label class="choice"><span>Composer or author</span><input id="add-author" maxlength="200" autocomplete="off"></label>
+    <div class="choice"><span>Sound</span>
+      <div id="add-sound" class="chips wrap" role="radiogroup" aria-label="Sound"></div>
+      <button type="button" id="add-listen" class="second"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></svg><span>Listen to it</span></button>
+    </div>
     <label class="row"><span>Share with the Community</span><input type="checkbox" id="add-share" class="switch"></label>
-    <fieldset id="add-why" hidden>
-      <legend class="help">Everyone on Musia can then find it in Browse. Only share music that is free to share. Why is this one?</legend>
-      <label class="reason"><input type="radio" name="why" value="old"><span>It is old: the composer and the arranger died more than 70 years ago, or it is a traditional song.</span></label>
-      <label class="reason"><input type="radio" name="why" value="own"><span>I wrote it myself, and it isn’t an arrangement of someone else’s song.</span></label>
-      <label class="reason"><input type="radio" name="why" value="open"><span>It has an open licence that allows sharing, such as Creative Commons.</span></label>
-      <p class="help">None of these? Then keep it to yourself.</p>
-    </fieldset>
+    <p id="add-share-help" class="help" hidden>Everyone on Musia can then find it in Browse. Only share music that is free to share: others can report it, and it is then taken down.</p>
     <button id="add-go" class="main">Save</button>
   </form>
   <button id="add-delete" class="danger" hidden>Delete this music</button>

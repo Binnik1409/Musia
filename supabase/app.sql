@@ -25,9 +25,10 @@ create table if not exists public.songs (
   why_free text check (why_free in ('old', 'own', 'open')),
   added timestamptz not null default now(),
   shared_at timestamptz,
-  check (score is not null or paper is not null),
-  check (not community or why_free is not null)
+  check (score is not null or paper is not null)
 );
+-- Sharers no longer say why music is free to share; others report it instead
+alter table public.songs drop constraint if exists songs_check1;
 create index if not exists songs_community on public.songs (shared_at desc) where community;
 create index if not exists songs_owner on public.songs (owner);
 create table if not exists public.library (

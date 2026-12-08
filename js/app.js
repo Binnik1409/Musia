@@ -4,7 +4,7 @@ import { fromBars, importFile, isPdf } from './importers.js';
 import { Cable } from './midi.js';
 import { chosenNotes, measureAt, midiName } from './model.js';
 import { Session } from './engine.js';
-import { Mic, Synth } from './audio.js';
+import { Mic, SOUNDS, Synth } from './audio.js';
 import { LESSON, Teacher } from './lesson.js';
 import { CHORDS, Recording, chordScore, findChords } from './chords.js';
 import { FEATURES } from './features.js';
@@ -228,7 +228,7 @@ async function findItem(id) {
 const itemFromEntry = (e) => {
   const b = builtIns.find((p) => p.id === e.id);
   if (b) return b;
-  return { id: e.id, title: e.title || 'Untitled', composer: e.composer ?? '', kind: e.id.startsWith('web-') ? 'online' : 'song', mine: !!e.mine, paper: e.paper, notes: e.notes ?? true };
+  return { id: e.id, title: e.title || 'Untitled', composer: e.composer ?? '', kind: e.id.startsWith('web-') ? 'online' : 'song', mine: !!e.mine, community: !!e.community, paper: e.paper, notes: e.notes ?? true };
 };
 
 /** The notes of a song, from this device if it is kept here, otherwise from the internet. */
@@ -272,7 +272,7 @@ async function openSong(it, from = null) {
   try {
     const sc = await scoreFor(it, { keep: true });
     const e = progressFor(it.id);
-    updateProgress(it.id, { title: it.title, composer: it.composer ?? '', paper: !!(it.paper || sc?.paper) || undefined, notes: !!sc, added: e.added ?? Date.now() });
+    updateProgress(it.id, { title: it.title, composer: it.composer ?? '', paper: !!(it.paper || sc?.paper) || undefined, notes: !!sc, added: e.added ?? Date.now(), last: Date.now() });
     if (!document.querySelector('dialog[open]')) {
       if (sc) await openPiece({ ...it, paper: it.paper || sc.paper }, { sc });
       else openReader(it);
@@ -286,26 +286,31 @@ async function openSong(it, from = null) {
 
 // ---------- Hearing a song before choosing it ----------
 
-let preview = null; // { id, timer }
+let preview = null; // { id, timer, done }
 function stopPreview() {
   if (!preview) return;
   clearInterval(preview.timer);
   synth.silence();
   document.querySelector(`.song[data-id="${CSS.escape(preview.id)}"]`)?.classList.remove('sounding');
+  preview.done?.();
   preview = null;
 }
-async function startPreview(it, row) {
-  const again = preview?.id === it.id;
+/** The sound a song is played with: the player's choice, else the one it came with, else a grand piano. */
+const soundFor = (id, sc) => progressFor(id).sound ?? sc?.sound ?? 'grand';
+
+/** Play music from the beginning through the speakers. get() returns the score; done() runs when it stops. */
+async function hearMusic(id, get, sound, done = null) {
+  const again = preview?.id === id;
   stopPreview();
-  if (again) return;
-  if (mode !== 'idle') return;
-  const mine = preview = { id: it.id, timer: 0 };
-  row.classList.add('sounding');
+  if (again || mode !== 'idle') return false;
+  const mine = preview = { id, timer: 0, done };
   try {
     await synth.start(); // straight after the tap, or iPhones stay silent
-    const sc = await scoreFor(it);
-    if (preview !== mine) return;
-    if (!sc) { stopPreview(); return toast('This one is a PDF without notes, so it can’t be played.'); }
+    const sc = await get();
+    await synth.load();
+    if (preview !== mine) return false;
+    if (!sc) { stopPreview(); toast('This one is a PDF without notes, so it can’t be played.'); return false; }
+    synth.use(typeof sound === 'function' ? sound(sc) : sound);
     const notes = [...sc.notes].sort((a, b) => a.start - b.start);
     const rate = (sc.tempo / 60) * 48;
     const t0 = synth.ctx.currentTime + 0.15, first = notes[0]?.start ?? 0;
@@ -320,10 +325,16 @@ async function startPreview(it, row) {
     };
     feed();
     mine.timer = setInterval(feed, 150);
+    return true;
   } catch (err) {
     if (preview === mine) stopPreview();
     toast(err.message, 5000);
+    return false;
   }
+}
+function startPreview(it, row) {
+  row.classList.add('sounding');
+  hearMusic(it.id, () => scoreFor(it), (sc) => soundFor(it.id, sc), () => row.classList.remove('sounding'));
 }
 
 // ---------- Lists ----------
@@ -343,11 +354,18 @@ function songRow(it, { stats = false } = {}) {
   const hear = el('button', 'hear');
   hear.setAttribute('aria-label', `Hear ${it.title}`);
   hear.innerHTML = svg(ICON.play) + svg(ICON.stop);
-  hear.hidden = it.notes === false;
+  hear.hidden = it.notes === false || editing;
   top.append(main, hear);
+  if (editing && tab !== 'browse') {
+    const out = el('button', 'take-out');
+    out.innerHTML = svg('<circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>');
+    out.setAttribute('aria-label', tab === 'mine' && mineView === 'uploads' ? `Delete ${it.title}` : `Take ${it.title} out`);
+    out.onclick = () => takeOut(it, out);
+    top.append(out);
+  }
   row.append(top);
   main.setAttribute('aria-expanded', 'false');
-  main.onclick = () => (stats ? openStats(it) : toggleRow(row, it));
+  main.onclick = () => (editing ? null : stats ? openStats(it) : toggleRow(row, it));
   hear.onclick = () => { startPreview(it, row); if (!stats && openRow !== it.id) toggleRow(row, it); };
   if (openRow === it.id && !stats) toggleRow(row, it, true);
   return row;
@@ -407,11 +425,6 @@ function rowButtons(it, row) {
     }
   }
   if (it.kind === 'online') extra.append(el('span', 'by', 'Free score, from the PDMX collection (CC BY 4.0) or MuseTrainer'));
-  if (tab === 'mine' && !(it.kind === 'song' && (it.mine || e.mine))) {
-    const off = el('button', 'quiet', 'Remove from My Music');
-    off.onclick = () => { note(it, { liked: false, hidden: Date.now() }); toast('Removed from My Music'); showList(); };
-    extra.append(off);
-  }
   if (extra.childNodes.length) box.append(extra);
   return box;
 }
@@ -431,6 +444,7 @@ function showLibrary() {
   }
   $('finder').hidden = tab !== 'browse';
   $('upload').hidden = tab !== 'mine';
+  $('edit').hidden = tab === 'browse';
   $('install').hidden = tab !== 'mine' || standalone || !iOS || settings.hideInstall;
   showList();
 }
@@ -454,12 +468,32 @@ function empty(text, button, go) {
   $('list').append(d);
 }
 
-/** Played, liked or uploaded, latest first. */
+/** Played, liked or uploaded: one of the three at a time, latest first. */
+const MINE = { history: 'History', liked: 'Liked', uploads: 'Uploads' };
+let mineView = 'history';
+let editing = false; // the lists show a button to take each song out
 function listMine() {
-  const latest = (e) => Math.max(e.last ?? 0, e.likedAt ?? 0, e.mine ? e.added ?? 0 : 0);
-  const items = entries().filter((e) => (e.last || e.liked || e.mine) && !(e.hidden > latest(e))).sort((a, b) => latest(b) - latest(a)).map(itemFromEntry);
-  if (!items.length) empty('Music you play, like or upload shows up here.', 'Browse music', () => openTab('browse'));
-  else rows(items);
+  const bar = el('div', 'chips');
+  bar.setAttribute('role', 'group');
+  bar.setAttribute('aria-label', 'Show');
+  for (const [k, name] of Object.entries(MINE)) {
+    const b = el('button', '', name);
+    b.setAttribute('aria-pressed', k === mineView);
+    b.onclick = () => { mineView = k; editing = false; showList(); };
+    bar.append(b);
+  }
+  $('list').append(bar);
+  const pick = {
+    history: [(e) => e.last && !(e.hidden > e.last), (e) => e.last],
+    liked: [(e) => e.liked, (e) => e.likedAt ?? 0],
+    uploads: [(e) => e.mine, (e) => e.added ?? 0],
+  }[mineView];
+  const items = entries().filter(pick[0]).sort((a, b) => pick[1](b) - pick[1](a)).map(itemFromEntry);
+  showEdit(items.length);
+  if (!items.length) {
+    empty({ history: 'Music you play shows up here.', liked: 'Tap the heart on music you like, and find it here.', uploads: 'Upload sheet music as PDF, MusicXML or MIDI, and it is kept here.' }[mineView],
+      mineView === 'uploads' ? 'Upload music' : 'Browse music', () => (mineView === 'uploads' ? $('file').click() : openTab('browse')));
+  } else rows(items);
   pausedWays();
 }
 /** Other ways to add music, switched off in features.js for now. */
@@ -474,8 +508,35 @@ function pausedWays() {
 /** What the player is working on, latest first. */
 function listPractice() {
   const items = entries().filter((e) => e.practice).sort((a, b) => Math.max(b.last ?? 0, b.added ?? 0) - Math.max(a.last ?? 0, a.added ?? 0)).map(itemFromEntry);
+  showEdit(items.length);
   if (!items.length) return empty('Choose “Add to Practice” on music in Browse, and follow how you get on with it here.', 'Browse music', () => openTab('browse'));
   rows(items, { stats: true });
+}
+
+/** The Edit button: while it is on, each song has a button that takes it out of the list. */
+function showEdit(any) {
+  if (!any) editing = false;
+  $('edit').hidden = !any;
+  $('edit').textContent = editing ? 'Done' : 'Edit';
+  $('edit').className = editing ? 'main' : 'second';
+}
+$('edit').onclick = () => { editing = !editing; showList(); };
+/** Take a song out of the list on the screen. */
+async function takeOut(it, button) {
+  if (tab === 'practice') note(it, { practice: false });
+  else if (mineView === 'liked') note(it, { liked: false });
+  else if (mineView === 'history') note(it, { hidden: Date.now() });
+  else {
+    if (!confirm(`Delete “${it.title}”?${it.community ? ' It is also taken out of the Community.' : ''} This can’t be undone.`)) return;
+    if (!await busy(button, () => deleteUpload(it))) return;
+  }
+  showList({ keepOpen: true });
+}
+async function deleteUpload(it) {
+  await cloud.removeSong(it.id);
+  await deleteScore(it.id);
+  forget(it.id);
+  shelf = null;
 }
 
 const PAGE = 60;
@@ -511,6 +572,7 @@ async function listBrowse() {
 
 function openTab(name) {
   stopPreview();
+  if (name !== tab) editing = false;
   tab = name;
   showLibrary();
   scrollTo(0, 0);
@@ -606,60 +668,82 @@ $('file').onchange = async (e) => {
   }
 };
 
-/** The window for naming new music and choosing whether to share it. Also used to change it later. */
+/** The window for naming new music, choosing its sound and whether to share it. Also used to change it later. */
 function openAdd({ it = null, file = '', score: sc = null, data = null }) {
   const fromFile = file.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim();
-  const shared = !!it?.community;
+  const shared = !!(it?.community || (it && progressFor(it.id).community));
+  let sound = it ? soundFor(it.id, null) : sc?.sound ?? 'grand';
+  const hearIt = async () => (it ? scoreFor(it) : sc);
   $('add-title').textContent = it ? 'Edit music' : 'Add music';
   $('add-file').textContent = it ? '' : file;
   $('add-file').hidden = !!it;
   $('add-name').value = it?.title ?? (sc?.title && !/^(untitled|score|title)$/i.test(sc.title) ? sc.title : fromFile);
   $('add-author').value = it?.composer ?? sc?.composer ?? '';
   $('add-share').checked = shared;
-  $('add-why').hidden = !shared;
-  for (const r of $('add-form').elements.why) r.checked = false;
+  $('add-share-help').hidden = !shared;
   $('add-go').textContent = it ? 'Save' : 'Save to My Music';
   $('add-delete').hidden = !it;
-  $('add-share').onchange = () => ($('add-why').hidden = !$('add-share').checked);
+  $('add-share').onchange = () => ($('add-share-help').hidden = !$('add-share').checked);
+  // The sound, and a way to hear the music with it before saving
+  const canHear = it ? progressFor(it.id).notes !== false : !!sc;
+  $('add-sound').closest('.choice').hidden = !canHear;
+  const listenText = (on) => {
+    $('add-listen').querySelector('span').textContent = on ? 'Stop' : 'Listen to it';
+    $('add-listen').querySelector('path').setAttribute('d', on ? 'M7 7h10v10H7z' : 'M8 5.5v13l11-6.5z');
+  };
+  const listen = () => hearMusic('add', hearIt, () => sound, () => listenText(false)).then((on) => listenText(on));
+  $('add-sound').replaceChildren(...Object.entries(SOUNDS).map(([k, name]) => {
+    const b = el('button', '', name);
+    b.type = 'button';
+    b.setAttribute('role', 'radio');
+    b.setAttribute('aria-checked', k === sound);
+    b.onclick = () => {
+      sound = k;
+      for (const x of $('add-sound').children) x.setAttribute('aria-checked', x === b);
+      if (preview?.id === 'add') { stopPreview(); listen(); } // hear the new sound at once
+    };
+    return b;
+  }));
+  listenText(false);
+  $('add-listen').onclick = listen;
   $('add-form').onsubmit = (ev) => {
     ev.preventDefault();
+    stopPreview();
     const title = $('add-name').value.trim(), composer = $('add-author').value.trim(), community = $('add-share').checked;
-    const why = new FormData($('add-form')).get('why');
     if (!title) return toast('Give the music a name');
-    if (community && !why && !shared) return toast('Say why this music is free to share, or switch off sharing', 4000);
     busy($('add-go'), async () => {
       if (it) {
-        await cloud.changeSong(it.id, { title, composer, community, why: why ?? (shared ? 'old' : null) });
-        note({ ...it, title, composer }, { title, composer });
+        await cloud.changeSong(it.id, { title, composer, community });
+        note({ ...it, title, composer }, { title, composer, community, sound });
         shelf = null;
         $('add').close();
         toast('Saved');
       } else {
-        const id = await cloud.addSong({ title, composer, score: sc, data, community, why });
-        if (sc) await saveScore({ ...sc, title, composer }, id);
+        const music = sc && { ...sc, title, composer, sound };
+        const id = await cloud.addSong({ title, composer, score: music, data, community });
+        if (music) await saveScore(music, id);
         if (data) await savePaper(id, data);
-        updateProgress(id, { title, composer, mine: true, added: Date.now(), ...(data && { paper: true }), ...(!sc && { notes: false }) });
+        updateProgress(id, { title, composer, mine: true, community, added: Date.now(), ...(data && { paper: true }), ...(!sc && { notes: false }) });
         shelf = null;
         $('add').close();
         toast(community ? `“${title}” is in your music, and in Browse for everyone` : `“${title}” is in your music`, 4000);
       }
       openRow = null;
+      mineView = 'uploads';
       openTab('mine');
     });
   };
   $('add-delete').onclick = () => {
     if (!confirm(`Delete “${it.title}”?${shared ? ' It is also taken out of the Community.' : ''} This can’t be undone.`)) return;
     busy($('add-delete'), async () => {
-      await cloud.removeSong(it.id);
-      await deleteScore(it.id);
-      forget(it.id);
-      shelf = null;
+      await deleteUpload(it);
       $('add').close();
       showList();
     });
   };
   $('add').showModal();
 }
+$('add').addEventListener('close', () => { if (preview?.id === 'add') stopPreview(); });
 
 // ---------- The Community ----------
 
@@ -1027,7 +1111,7 @@ const bars = new FallingView($('bars'), {
     if (mode === 'listen') return;
     play(midi, false);
     // With the mic open, our own sound would be heard as playing
-    if (!mic.on) { await synth.start(); synth.play(midi, 1.2); }
+    if (!mic.on) { await synth.start(); synth.use(soundFor(item.id, score)); synth.play(midi, 1.2); }
   },
   onKeyUp: () => redraw(),
 });
@@ -1326,6 +1410,9 @@ async function listen() {
   if (mode === 'practise') pause();
   if (session.done) newSession();
   await synth.start();
+  synth.use(soundFor(item.id, score));
+  if (!synth.samples.size) { say('Getting the piano sound…'); await synth.load(); }
+  if (mode !== 'idle' || $('practice').hidden) return;
   mode = 'listen';
   session.pos = session.step.tick;
   heardTo = session.pos - 0.001;
@@ -1455,6 +1542,8 @@ $('options-open').onclick = () => {
   $('piano').replaceChildren(...pianos().map((p) => new Option(p.name, p.id)));
   $('piano').value = settings.sound;
   $('part-select').value = opts.part;
+  $('sound-select').replaceChildren(...Object.entries(SOUNDS).map(([k, name]) => new Option(name, k)));
+  $('sound-select').value = soundFor(item.id, score);
   $('options').showModal();
   $('options').scrollTop = 0;
 };
@@ -1463,6 +1552,10 @@ $('restart').onclick = () => {
   $('options').close();
   newSession();
   sayState();
+};
+$('sound-select').onchange = (e) => {
+  updateProgress(item.id, { sound: e.target.value });
+  synth.start().then(() => { synth.use(e.target.value); synth.play(60, 0.8); synth.play(64, 0.8, 0.15); synth.play(67, 1.2, 0.3); });
 };
 $('part-select').onchange = (e) => {
   if (e.target.value === 'chords' && !chosenNotes(score, opts.hands, 'chords').length) { e.target.value = opts.part; return toast('There are no chords here, only one note at a time'); }

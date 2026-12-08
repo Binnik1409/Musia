@@ -190,6 +190,7 @@ export function clean(raw) {
   return {
     tempo: num(raw.tempo, 10, 400), measures, notes, end: last.start + last.len,
     ...(raw.chords && { chords: list(raw.chords, 20000).map((c) => ({ tick: num(c.tick, 0, 1e7), name: String(c.name).slice(0, 8) })) }),
+    ...(['grand', 'upright', 'soft', 'electric'].includes(raw.sound) && { sound: raw.sound }),
   };
 }
 
@@ -205,8 +206,8 @@ export async function fetchSong(id) {
   };
 }
 
-/** Upload a song. why: 'old', 'own' or 'open' when it goes to the Community. Returns its id. */
-export async function addSong({ title, composer = '', score, data = null, community = false, why = null }) {
+/** Upload a song, to share with the Community or not. Returns its id. */
+export async function addSong({ title, composer = '', score, data = null, community = false }) {
   if (data?.byteLength > 10 * 1024 * 1024) throw new Error('The PDF is larger than 10 MB, which is too much to upload.');
   await freshen();
   const id = crypto.randomUUID();
@@ -220,7 +221,7 @@ export async function addSong({ title, composer = '', score, data = null, commun
     await call('/rest/v1/songs', {
       method: 'POST',
       headers: { Prefer: 'return=minimal' },
-      body: { id, title: title.slice(0, 200), composer: composer.slice(0, 200), score: notes.measures ? notes : null, paper, community, why_free: community ? why : null, shared_at: community ? new Date().toISOString() : null },
+      body: { id, title: title.slice(0, 200), composer: composer.slice(0, 200), score: notes.measures ? notes : null, paper, community, shared_at: community ? new Date().toISOString() : null },
     });
   } catch (e) {
     if (paper) removePaper(paper).catch(() => {});
@@ -229,10 +230,10 @@ export async function addSong({ title, composer = '', score, data = null, commun
   return 'song-' + id;
 }
 /** Rename an upload, or share it with the Community or take it back. */
-export async function changeSong(id, { title, composer, community, why }) {
+export async function changeSong(id, { title, composer, community }) {
   await call(`/rest/v1/songs?id=eq.${uuidOf(id)}`, {
     method: 'PATCH', headers: { Prefer: 'return=minimal' },
-    body: { title: title.slice(0, 200), composer: composer.slice(0, 200), community, why_free: community ? why : null, shared_at: community ? new Date().toISOString() : null },
+    body: { title: title.slice(0, 200), composer: composer.slice(0, 200), community, shared_at: community ? new Date().toISOString() : null },
   });
 }
 const removePaper = (paper) => call('/storage/v1/object/papers', { method: 'DELETE', body: { prefixes: [paper] } });

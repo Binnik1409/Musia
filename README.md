@@ -21,9 +21,9 @@ It needs iOS 16.4 or newer and works offline after the first visit. When the fil
 
 ## Finding your way around
 
-- **My Music** has the music you played, liked or uploaded, latest first. **Upload** takes a PDF, MusicXML or MIDI file and asks for its name, its composer and whether to share it with the Community.
+- **My Music** has the music you played (**History**), **Liked** and **Uploads**, latest first. **Upload** takes a PDF, MusicXML or MIDI file and asks for its name, its composer, the piano sound to play it with (you can listen first) and whether to share it with the Community. **Edit** shows a button on each song to take it out.
 - **Browse** has everything there is to play: music shared by others (marked *Community*), Musia's own pieces and exercises, and about 1,900 free scores online. The triangle plays a song from the beginning, so you can hear which one it is. Tap a song for **Play**, **Add to Practice** and the heart, which likes it.
-- **Practice** has the songs you are working on. Tapping one shows your accuracy with each hand and both together, the time you spent on it, per day and since last time, and **Keep Practicing**.
+- **Practice** has the songs you are working on, and **Edit** takes them out again. Tapping one shows your accuracy with each hand and both together, the time you spent on it, per day and since last time, and **Keep Practicing**.
 
 Above the music you choose the hands (left, right or both), the notes (all, only chords, or single notes) and what to see (sheet music, falling bars or both).
 
@@ -59,11 +59,15 @@ Everything is kept in a [Supabase](https://supabase.com) project, named in `js/c
 3. Supabase's own email service only writes to members of the project's team. For everyone else to confirm their address, set up an email service under **Authentication → Emails → SMTP Settings**. Until then, switch off **Confirm email** under **Authentication → Sign In / Providers → Email**.
 4. To make someone an admin, set `admin` to true for them in the `profiles` table. Admins see reported songs under the account button, and can remove any Community song.
 
-Uploaded music is private, unless its uploader shares it with the Community and says why it is free to share. Others see it in Browse, marked *Community*, and can report it.
+Uploaded music is private, unless its uploader shares it with the Community. Others see it in Browse, marked *Community*, and can report it if it shouldn't be shared.
 
 The app keeps a copy of everything on the device, so practice works offline. Changes go to the database as soon as it is online again.
 
 Paused features stay in the code and come back by switching them on in `js/features.js`: help with getting songs from MuseScore, and learning the chords of a recording by listening.
+
+## Sounds
+
+When Musia plays music, it sounds like a grand piano: recordings of the [Salamander Grand Piano](https://archive.org/details/SalamanderGrandPianoV3) by Alexander Holm (CC BY 3.0), every third key, in `sounds/piano/`. The upright and soft pianos are the same recordings, filtered. The electric piano is made by the app. Each song can have its own sound, chosen in its options.
 
 ## Musia Lab (for testing the listening)
 

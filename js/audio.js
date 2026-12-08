@@ -79,8 +79,18 @@ export class Mic {
   }
 }
 
+/** The sounds Musia can play music with. */
+export const SOUNDS = { grand: 'Grand piano', upright: 'Upright piano', soft: 'Soft piano', electric: 'Electric piano' };
+
+// Recordings of a grand piano, every three keys: the Salamander Grand Piano by Alexander Holm (CC BY 3.0)
+const SAMPLED = [];
+for (let m = 21; m <= 108; m += 3) SAMPLED.push(m);
+const sampleName = (m) => ['C', 'Cs', 'D', 'Ds', 'E', 'F', 'Fs', 'G', 'Gs', 'A', 'As', 'B'][m % 12] + (Math.floor(m / 12) - 1);
+
 export class Synth {
   voices = new Set();
+  sound = 'grand';
+  samples = new Map(); // midi -> AudioBuffer
 
   async start() {
     session('playback');
@@ -92,12 +102,106 @@ export class Synth {
       this.wave = this.ctx.createPeriodicWave(new Float32Array(amps.length), new Float32Array(amps));
     }
     await this.ctx.resume();
+    this.load();
   }
+
+  /** Fetch the piano recordings once, in the background. Until they are here, a simpler sound stands in. */
+  load() {
+    this.loading ??= Promise.all(SAMPLED.map(async (m) => {
+      try {
+        const r = await fetch(new URL(`../sounds/piano/${sampleName(m)}.mp3`, import.meta.url));
+        const data = await r.arrayBuffer();
+        const buf = await new Promise((ok, no) => this.ctx.decodeAudioData(data, ok, no));
+        this.samples.set(m, buf);
+      } catch { /* that key is played by a neighbour */ }
+    }));
+    return this.loading;
+  }
+
+  /** How the music sounds: one of SOUNDS. */
+  use(sound) { this.sound = SOUNDS[sound] ? sound : 'grand'; }
 
   play(midi, seconds, delay = 0) {
     if (!this.ctx) return null;
     const { ctx } = this;
     const t = ctx.currentTime + Math.max(0, delay);
+    const voice = this.sound !== 'electric' && this.samples.size ? this.#sampled(midi, t) : this.sound === 'electric' ? this.#electric(midi, t) : this.#simple(midi, t);
+    voice.ended = () => this.voices.delete(voice);
+    this.voices.add(voice);
+    voice.stop(t + seconds);
+    return voice;
+  }
+
+  #sampled(midi, t) {
+    const { ctx } = this;
+    let from = SAMPLED[0];
+    for (const m of SAMPLED) if (this.samples.has(m) && Math.abs(m - midi) < Math.abs(from - midi)) from = m;
+    if (!this.samples.has(from)) from = [...this.samples.keys()][0];
+    const src = ctx.createBufferSource(), gain = ctx.createGain();
+    src.buffer = this.samples.get(from);
+    src.playbackRate.value = 2 ** ((midi - from) / 12);
+    let chain = src;
+    const level = { grand: 0.8, upright: 0.7, soft: 1 }[this.sound];
+    if (this.sound === 'upright') {
+      // Brighter and a little out of tune with itself, like an upright piano
+      const shelf = ctx.createBiquadFilter();
+      shelf.type = 'highshelf'; shelf.frequency.value = 2500; shelf.gain.value = 7;
+      chain = chain.connect(shelf);
+      const twin = ctx.createBufferSource(), tg = ctx.createGain();
+      twin.buffer = src.buffer;
+      twin.playbackRate.value = src.playbackRate.value * 2 ** (7 / 1200);
+      tg.gain.value = 0.35;
+      twin.connect(tg).connect(shelf);
+      twin.start(t);
+      src.addEventListener('ended', () => twin.stop());
+    } else if (this.sound === 'soft') {
+      // Felt between hammer and string: the high sounds are muffled
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass'; lp.frequency.value = 900 + midi * 6; lp.Q.value = 0.4;
+      chain = chain.connect(lp);
+    }
+    gain.gain.setValueAtTime(level, t);
+    chain.connect(gain).connect(this.out);
+    src.start(t);
+    const voice = {
+      stop: (at = ctx.currentTime) => {
+        // The damper falls on the string
+        gain.gain.setTargetAtTime(0, Math.max(at, t), 0.12);
+        try { src.stop(Math.max(at, t) + 1); } catch { /* already stopped */ }
+      },
+    };
+    src.onended = () => voice.ended?.();
+    return voice;
+  }
+
+  #electric(midi, t) {
+    // Two sine waves, one bending the other: the bell of an electric piano
+    const { ctx } = this;
+    const f = 440 * 2 ** ((midi - 69) / 12);
+    const car = ctx.createOscillator(), mod = ctx.createOscillator(), depth = ctx.createGain(), gain = ctx.createGain();
+    car.frequency.value = f;
+    mod.frequency.value = f;
+    depth.gain.setValueAtTime(f * 2.2, t);
+    depth.gain.setTargetAtTime(f * 0.4, t, 0.25);
+    mod.connect(depth).connect(car.frequency);
+    const ring = Math.max(0.5, 2.6 - (midi - 40) * 0.03);
+    gain.gain.setValueAtTime(0, t);
+    gain.gain.linearRampToValueAtTime(0.3, t + 0.004);
+    gain.gain.setTargetAtTime(0, t + 0.004, ring * 0.6);
+    car.connect(gain).connect(this.out);
+    car.start(t); mod.start(t);
+    const voice = {
+      stop: (at = ctx.currentTime) => {
+        gain.gain.setTargetAtTime(0, Math.max(at, t), 0.08);
+        car.stop(Math.max(at, t) + 0.5); mod.stop(Math.max(at, t) + 0.5);
+      },
+    };
+    car.onended = () => voice.ended?.();
+    return voice;
+  }
+
+  #simple(midi, t) {
+    const { ctx } = this;
     const osc = ctx.createOscillator(), gain = ctx.createGain(), lp = ctx.createBiquadFilter();
     osc.setPeriodicWave(this.wave);
     osc.frequency.value = 440 * 2 ** ((midi - 69) / 12);
@@ -116,11 +220,9 @@ export class Synth {
         osc.stop(at + 0.4);
       },
     };
-    osc.onended = () => this.voices.delete(voice);
-    this.voices.add(voice);
-    voice.stop(t + seconds);
+    osc.onended = () => voice.ended?.();
     return voice;
   }
 
-  silence() { for (const v of this.voices) v.stop(); }
+  silence() { for (const v of this.voices) v.stop(); this.voices.clear(); }
 }

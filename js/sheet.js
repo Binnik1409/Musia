@@ -48,7 +48,7 @@ export function engrave(score) {
     if (!own.length) continue;
     const mean = own.reduce((s, n) => s + n.midi, 0) / own.length;
     const clef = hand === 'R' ? (mean < 52 ? 'bass' : 'treble') : mean > 64 ? 'treble' : 'bass';
-    staves.push({ hand, clef, base: clef === 'treble' ? 30 : 18, top: -1.5, bottom: 5.5 });
+    staves.push({ hand, clef, base: clef === 'treble' ? 30 : 18, top: -1.5, bottom: 5.5, tops: [], bottoms: [] });
   }
   const yOf = (staff, idx) => 4 - (idx - staff.base) / 2;
 
@@ -134,8 +134,8 @@ export function engrave(score) {
         const left = Math.min(0, ...e.heads.map((h) => h.dx));
         bar.lead.set(e.start, Math.max(bar.lead.get(e.start) ?? 0, cols.length * 1.05 - left));
         const lo = e.heads[0].y, hi = e.heads.at(-1).y;
-        staff.top = Math.min(staff.top, hi - (e.up && e.type > 1 ? STEM + 0.3 : 1));
-        staff.bottom = Math.max(staff.bottom, lo + (!e.up && e.type > 1 ? STEM + 0.3 : 1));
+        staff.tops.push(hi - (e.up && e.type > 1 ? STEM + 0.3 : 1));
+        staff.bottoms.push(lo + (!e.up && e.type > 1 ? STEM + 0.3 : 1));
       }
       // Two voices meeting on the same or neighbouring lines: nudge the second aside
       for (const e of own) {
@@ -144,6 +144,16 @@ export function engrave(score) {
         if (other && e.heads.at(-1).idx >= other.heads[0].idx - 1) e.shift = HEAD_W + 0.1;
       }
     });
+  }
+
+  // Room above and below each staff. A few notes far away from the rest, often misread from a PDF,
+  // would push the music to a corner and make it small, so they may stick out instead.
+  for (const staff of staves) {
+    const at = (list, q) => list.sort((a, b) => a - b)[Math.floor((list.length - 1) * q)];
+    if (staff.tops.length) staff.top = Math.min(staff.top, Math.max(at(staff.tops, 0.01), -8));
+    if (staff.bottoms.length) staff.bottom = Math.max(staff.bottom, Math.min(at(staff.bottoms, 0.99), 12));
+    delete staff.tops;
+    delete staff.bottoms;
   }
 
   // Horizontal spacing

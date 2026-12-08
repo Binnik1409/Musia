@@ -152,6 +152,13 @@ a.second { display: inline-flex; align-items: center; color: inherit; text-decor
 #account-open { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; background: var(--lacquer-2); }
 .heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .heading h1 { margin: 0; }
+.heading-buttons { display: flex; gap: 8px; }
+#edit { min-height: 44px; padding: 0 14px; }
+.chips { display: flex; gap: 8px; margin-bottom: 14px; }
+.chips button { flex: none; min-height: 40px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--paper); font-size: 15px; font-weight: 600; color: var(--soft); }
+.chips [aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: var(--ground); }
+#library .take-out { flex: none; width: 52px; height: 52px; margin-right: 5px; display: grid; place-items: center; color: var(--bad); }
+#library .take-out svg { width: 28px; height: 28px; stroke-width: 2.2; }
 #upload { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 16px 0 12px; }
 #list > .note:first-child { margin-top: 18px; }
 #finder + #list .songs { margin-top: 14px; }
@@ -209,6 +216,11 @@ a.second { display: inline-flex; align-items: center; color: inherit; text-decor
 #add h3, #account h3 { padding-right: 48px; }
 #add input:not([type]), #add input[type=text], #add-name, #add-author, #account-name { min-height: 48px; padding: 0 12px; border: 2px solid var(--ink); border-radius: 10px; background: var(--paper); font-size: 17px; width: 100%; }
 #add .row { margin-top: 12px; border-bottom: 0; }
+.chips.wrap { flex-wrap: wrap; margin: 2px 0 0; }
+.chips [role=radio] { flex: none; min-height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--paper); font-size: 15px; font-weight: 600; color: var(--soft); }
+.chips [aria-checked=true] { background: var(--ink); border-color: var(--ink); color: var(--ground); }
+#add-listen { width: 100%; margin-top: 10px; display: flex; align-items: center; justify-content: center; gap: 8px; }
+#add-listen svg { width: 18px; height: 18px; fill: currentColor; }
 #add fieldset { border: 0; padding: 0; margin: 0; }
 #add-file { overflow-wrap: anywhere; }
 #account .danger { margin-top: 18px; }
