@@ -33,6 +33,7 @@ export class Teacher {
     this.noise = new Float64Array(this.fft.bins);
     this.frames = 0;
     this.noisePeak = 0;
+    this.room = []; // what the room sounded like during the quiet moment
     this.recent = [];
     this.tape = []; // the last moments of sound, to check chords with
     this.softest = null;
@@ -88,9 +89,8 @@ export class Teacher {
     if (this.state === 'quiet') {
       if (passed < 0.4) return; // the tap on the button, and the window filling up
       this.frames++;
-      for (let b = 0; b < mag.length; b++) this.noise[b] += (mag[b] - this.noise[b]) / this.frames;
-      this.noisePeak = Math.max(this.noisePeak, peak);
-      if (passed > 1.9) { this.noiseSum = this.noise.reduce((a, b) => a + b, 0); this.#go('play'); }
+      this.room.push({ sum, peak, mag: mag.slice() });
+      if (passed > 1.9) this.#heardRoom();
     } else if (this.state === 'play') {
       // A strike: clearly louder than the room and than a few frames ago
       this.recent.push({ sum, mag: mag.slice() });
@@ -101,6 +101,15 @@ export class Teacher {
         this.sound = new Float64Array(mag.length);
         this.peak = 0;
         this.#go('hold');
+      } else if (sum < this.noiseSum * 1.3 && peak < this.noisePeak * 1.3) {
+        // The room while nothing is played: follow it, so a noise during the quiet moment doesn't make Musia deaf
+        for (let b = 0; b < mag.length; b++) this.noise[b] += (mag[b] - this.noise[b]) * 0.05;
+        this.noiseSum += (sum - this.noiseSum) * 0.05;
+        this.noisePeak += (peak - this.noisePeak) * 0.05;
+      }
+      if (passed > 10 && !this.problem) {
+        this.problem = { problem: 'faint' };
+        this.onChange();
       }
     } else if (this.state === 'hold') {
       if (passed < 0.04) return;
@@ -153,6 +162,16 @@ export class Teacher {
       if (this.task.midis.every((m) => heard.has(m))) { this.ease = ease; return null; }
     }
     return { problem: 'chord' };
+  }
+
+  /** The room's noise from the quiet moment. Medians, so that a knock or a word then doesn't count. */
+  #heardRoom() {
+    const { room } = this, mid = (xs) => xs.sort((a, b) => a - b)[xs.length >> 1];
+    for (let b = 0; b < this.noise.length; b++) this.noise[b] = mid(room.map((f) => f.mag[b]));
+    this.noiseSum = mid(room.map((f) => f.sum));
+    this.noisePeak = mid(room.map((f) => f.peak)) * 1.5;
+    this.room = [];
+    this.#go('play');
   }
 
   #tune() {

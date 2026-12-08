@@ -1064,6 +1064,7 @@ for (const name of ['hands', 'part']) for (const b of choice(name)) b.onclick = 
 
 const synth = new Synth();
 const mic = new Mic({
+  before: () => { stopPreview(); return synth.close(); },
   onNotes: (notes) => {
     for (const n of notes) {
       if ($('mic').open) showHeard(n.midi);
@@ -1688,6 +1689,7 @@ function directions({ midis, from, soft, back }) {
   return [back ? 'Back to the middle' : 'Play the blue key', `${back ? 'The green key is the one you started with. From there' : 'From the green key'}, go ${count(steps, 'white key')} to the ${midis[0] > from ? 'right' : 'left'}. Hold it for a second.`];
 }
 function whatWentWrong({ problem, by }) {
+  if (problem === 'faint') return 'Musia hasn’t heard a key yet. Play it a little firmer and hold it, or put the phone closer to the keyboard’s speakers. The bar under the keys should jump when you play.';
   if (problem === 'chord') return 'Musia didn’t hear all of them. Press the blue keys at the same time, and a little firmer.';
   if (problem === 'unclear' || !by) return 'That wasn’t clear. Play only the blue key, and hold it for a second.';
   const side = by > 0 ? 'right' : 'left';

@@ -6,11 +6,14 @@ const session = (type) => {
   try { if (navigator.audioSession) navigator.audioSession.type = type; } catch { /* older iOS */ }
 };
 
+let recording = false; // the microphone is open: playback must not take the phone's audio away from it
+
 export class Mic {
   /** onNotes(list) is called with keys that were just struck; onLost() if iOS takes the mic away. */
-  constructor({ onNotes, onLost }) {
+  constructor({ onNotes, onLost, before = () => {} }) {
     this.onNotes = onNotes;
     this.onLost = onLost;
+    this.before = before; // runs before the microphone is opened
     this.settings = {};
   }
 
@@ -23,6 +26,9 @@ export class Mic {
     if (this.on) return;
     if (!navigator.mediaDevices?.getUserMedia) throw new Error('This browser can’t use the microphone here. Open the app over https.');
     const token = (this.token = {});
+    // Other sound running at the same time can make iPhones deliver the microphone at the wrong speed, which puts
+    // every note out of tune, or switch it off: close it first
+    await this.before();
     session('play-and-record');
     // The clean-up meant for phone calls would filter out piano notes
     const stream = await navigator.mediaDevices.getUserMedia({
@@ -30,7 +36,9 @@ export class Mic {
     });
     let ctx;
     try {
-      ctx = new (window.AudioContext || window.webkitAudioContext)();
+      // Run at the microphone's own rate: iPhones can otherwise deliver its sound at the wrong speed
+      const AC = window.AudioContext || window.webkitAudioContext, rate = stream.getAudioTracks()[0]?.getSettings?.().sampleRate;
+      try { ctx = rate ? new AC({ sampleRate: rate }) : new AC(); } catch { ctx = new AC(); }
       await ctx.resume();
       await ctx.audioWorklet.addModule('js/worklet.js');
     } catch (e) {
@@ -44,6 +52,7 @@ export class Mic {
       return;
     }
     this.stream = stream;
+    recording = true;
     this.used = true;
     this.ctx = ctx;
     this.detector = new Detector(ctx.sampleRate, this.settings);
@@ -73,6 +82,7 @@ export class Mic {
 
   stop() {
     this.token = null;
+    if (this.stream) recording = false;
     this.stream?.getTracks().forEach((t) => t.stop());
     this.ctx?.close();
     this.stream = this.ctx = this.detector = this.teacher = null;
@@ -93,7 +103,7 @@ export class Synth {
   samples = new Map(); // midi -> AudioBuffer
 
   async start() {
-    session('playback');
+    if (!recording) session('playback');
     if (!this.ctx) {
       this.ctx = new (window.AudioContext || window.webkitAudioContext)();
       this.out = this.ctx.createDynamicsCompressor();
@@ -105,16 +115,25 @@ export class Synth {
     this.load();
   }
 
+  /** Let go of the speakers, so the microphone has the phone to itself. The piano recordings are kept. */
+  async close() {
+    this.silence();
+    const { ctx } = this;
+    this.ctx = this.out = this.wave = null;
+    await ctx?.close().catch(() => {});
+  }
+
   /** Fetch the piano recordings once, in the background. Until they are here, a simpler sound stands in. */
   load() {
-    this.loading ??= Promise.all(SAMPLED.map(async (m) => {
+    const { ctx } = this;
+    this.loading ??= Promise.all(SAMPLED.filter((m) => !this.samples.has(m)).map(async (m) => {
       try {
         const r = await fetch(new URL(`../sounds/piano/${sampleName(m)}.mp3`, import.meta.url));
         const data = await r.arrayBuffer();
-        const buf = await new Promise((ok, no) => this.ctx.decodeAudioData(data, ok, no));
+        const buf = await new Promise((ok, no) => ctx.decodeAudioData(data, ok, no));
         this.samples.set(m, buf);
       } catch { /* that key is played by a neighbour */ }
-    }));
+    })).then(() => { if (this.samples.size < SAMPLED.length) this.loading = null; }); // try the rest next time
     return this.loading;
   }
 
