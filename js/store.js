@@ -12,7 +12,7 @@ export const settings = read('fermata.settings', DEFAULTS);
 /** The keyboard sound in use: one the app was taught, or the standard settings. */
 // Tunings made before 11 December 2026 set the sensitivity from the softest note, far too high: hold them to a usual level
 const fixOld = (s) => {
-  if (s?.notes && !(s.made?.v >= 2)) { s.sensitivity = Math.min(s.sensitivity ?? 0.5, 0.35); s.made = { ...s.made, v: 2 }; }
+  if (s?.notes && !(s.made?.v >= 2)) { s.sensitivity = Math.min(s.sensitivity ?? 0.5, 0.4); s.made = { ...s.made, v: 2 }; }
   return s;
 };
 export const currentSound = () => fixOld(settings.sounds.find((s) => s.id === settings.sound) ?? settings);

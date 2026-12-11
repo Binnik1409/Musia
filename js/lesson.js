@@ -213,12 +213,12 @@ export class Teacher {
     const { notes } = this;
     if (notes.length < 4) return null;
     const offset = this.#tune();
-    // Keys that weren't asked for must sound about as strong as a usual note in the tuning; keys that were asked
+    // Keys that weren't asked for must sound nearly as strong as a usual note in the tuning; keys that were asked
     // for may be four times softer (see the Detector). Going by the softest note instead let knocks and voices
     // through as notes. The room's noise is left out on purpose: it changes from day to day, and the listening
     // follows it by itself while you play
     const peaks = notes.map((n) => n.peak).sort((a, b) => a - b);
-    const gate = peaks[peaks.length >> 1] * 1.2;
+    const gate = peaks[peaks.length >> 1] * 0.8;
     const round = (x, d) => +x.toPrecision(d);
     return {
       a4: Math.round(440 * 2 ** (offset / 1200) * 10) / 10,
