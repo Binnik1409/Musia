@@ -700,13 +700,16 @@ $('file').onchange = async (e) => {
   try {
     // Pictures, one or more pages: kept as a PDF to look at
     if (files.every(isPicture)) {
-      $('reading-text').textContent = files.length > 1 ? `${files.length} pictures` : f.name;
+      const pages = await orderPages(files);
+      if (!pages) return;
+      const [p] = pages;
+      $('reading-text').textContent = pages.length > 1 ? `${pages.length} pictures` : p.name;
       $('reading-meter').style.transform = 'scaleX(0)';
       $('reading').showModal();
       let data;
-      try { data = await picturesToPdf(files); } finally { $('reading').close(); }
+      try { data = await picturesToPdf(pages); } finally { $('reading').close(); }
       if (data.byteLength > 10 * 1024 * 1024) throw new Error('These pictures are too large together. Upload fewer pages at a time.');
-      return openAdd({ file: files.length > 1 ? `${f.name} and ${files.length - 1} more` : f.name, score: null, data, name: f.name });
+      return openAdd({ file: pages.length > 1 ? `${p.name} and ${pages.length - 1} more` : p.name, score: null, data, name: p.name });
     }
     if (files.length > 1) toast('Only the first file is added. Several files at once work for pictures, as the pages of one piece.', 5000);
     const data = await f.arrayBuffer();
@@ -716,6 +719,63 @@ $('file').onchange = async (e) => {
     toast(`${f.name}: ${err.message}`, 7000);
   }
 };
+
+/** The window for putting uploaded pictures in order, as the pages of one piece. Gives the pictures in order, or null if closed. */
+function orderPages(first) {
+  const box = $('pages');
+  let pages = first.map((file) => ({ file, url: URL.createObjectURL(file) }));
+  const icon = (d) => `<svg viewBox="0 0 24 24"><path d="${d}"/></svg>`;
+  const draw = () => {
+    $('pages-flip').disabled = pages.length < 2;
+    $('pages-go').textContent = pages.length ? 'Next' : 'Add pages first';
+    $('pages-go').disabled = !pages.length;
+    $('pages-list').replaceChildren(...pages.map((pg, i) => {
+      const li = el('li');
+      const pic = el('div', 'pic');
+      const img = el('img');
+      img.alt = `Page ${i + 1}`;
+      img.src = pg.url;
+      img.onerror = () => img.replaceWith(el('small', '', pg.file.name)); // e.g. HEIC outside Safari
+      pic.append(img, el('span', '', String(i + 1)));
+      const acts = el('div', 'acts');
+      const act = (label, d, on, off = false) => {
+        const b = el('button');
+        b.type = 'button';
+        b.setAttribute('aria-label', label);
+        b.innerHTML = icon(d);
+        b.disabled = off;
+        b.onclick = on;
+        return b;
+      };
+      const move = (to) => { pages.splice(to, 0, pages.splice(i, 1)[0]); draw(); };
+      acts.append(
+        act(`Move page ${i + 1} earlier`, 'M15 5l-7 7 7 7', () => move(i - 1), i === 0),
+        act(`Remove page ${i + 1}`, 'M6 6l12 12M18 6L6 18', () => { URL.revokeObjectURL(pg.url); pages.splice(i, 1); draw(); }),
+        act(`Move page ${i + 1} later`, 'M9 5l7 7-7 7', () => move(i + 1), i === pages.length - 1),
+      );
+      li.append(pic, acts);
+      return li;
+    }));
+  };
+  $('pages-flip').onclick = () => { pages.reverse(); draw(); };
+  $('pages-more').onclick = () => $('pages-file').click();
+  $('pages-file').onchange = (e) => {
+    const more = [...e.target.files].filter(isPicture);
+    e.target.value = '';
+    pages.push(...more.map((file) => ({ file, url: URL.createObjectURL(file) })));
+    draw();
+  };
+  draw();
+  box.showModal();
+  return new Promise((done) => {
+    let chosen = null;
+    $('pages-go').onclick = () => { chosen = pages.map((pg) => pg.file); box.close(); };
+    box.addEventListener('close', () => {
+      for (const pg of pages) URL.revokeObjectURL(pg.url);
+      done(chosen);
+    }, { once: true });
+  });
+}
 
 /** The window for naming new music, choosing its sound and whether to share it. Also used to change it later. */
 function openAdd({ it = null, file = '', score: sc = null, data = null, name = file }) {
