@@ -10,7 +10,12 @@ const readList = (key) => { try { return JSON.parse(localStorage.getItem(key) ||
 const DEFAULTS = { view: 'split', names: false, fingers: true, sensitivity: 0.5, a4: 440, sounds: [], sound: '', size: 'medium' };
 export const settings = read('fermata.settings', DEFAULTS);
 /** The keyboard sound in use: one the app was taught, or the standard settings. */
-export const currentSound = () => settings.sounds.find((s) => s.id === settings.sound) ?? settings;
+// Tunings made before 11 December 2026 set the sensitivity from the softest note, far too high: hold them to a usual level
+const fixOld = (s) => {
+  if (s?.notes && !(s.made?.v >= 2)) { s.sensitivity = Math.min(s.sensitivity ?? 0.5, 0.35); s.made = { ...s.made, v: 2 }; }
+  return s;
+};
+export const currentSound = () => fixOld(settings.sounds.find((s) => s.id === settings.sound) ?? settings);
 export function saveSettings({ quiet = false } = {}) {
   if (!quiet) { settings.updated = Date.now(); outbox.settings = true; changed(); }
   write('fermata.settings', settings);

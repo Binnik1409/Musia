@@ -213,16 +213,18 @@ export class Teacher {
     const { notes } = this;
     if (notes.length < 4) return null;
     const offset = this.#tune();
-    // Ignore sounds well below the softest playing. The room's noise is left out on purpose: it changes from day
-    // to day, and the listening follows it by itself while you play
-    const soft = Math.min(this.softest ?? Infinity, ...notes.map((n) => n.peak * 0.3));
-    const gate = soft * 0.2;
+    // Keys that weren't asked for must sound about as strong as a usual note in the tuning; keys that were asked
+    // for may be four times softer (see the Detector). Going by the softest note instead let knocks and voices
+    // through as notes. The room's noise is left out on purpose: it changes from day to day, and the listening
+    // follows it by itself while you play
+    const peaks = notes.map((n) => n.peak).sort((a, b) => a - b);
+    const gate = peaks[peaks.length >> 1] * 1.2;
     const round = (x, d) => +x.toPrecision(d);
     return {
       a4: Math.round(440 * 2 ** (offset / 1200) * 10) / 10,
-      sensitivity: Math.round(20 * Math.min(1, Math.max(0, Math.log(gate / 0.02) / Math.log(0.02)))) / 20,
+      sensitivity: Math.round(20 * Math.min(0.8, Math.max(0.1, Math.log(gate / 0.02) / Math.log(0.02)))) / 20,
       ease: this.ease,
-      made: { sr: this.sr, at: new Date().toISOString().slice(0, 10) },
+      made: { sr: this.sr, at: new Date().toISOString().slice(0, 10), v: 2 },
       notes: notes.map((n) => ({
         midi: n.midi, cents: round(n.cents - offset, 3), stiff: round(n.stiff, 3), off: n.off.map((x) => round(x, 3)), amps: n.amps.map((a) => round(a, 3)),
       })).sort((a, b) => a.midi - b.midi),
