@@ -1,6 +1,6 @@
 // The guided tuning: asks for notes one by one and builds a profile of the keyboard from them.
 import { Detector } from './detector.js';
-import { measure } from './instrument.js';
+import { measure, soundOf, tonality } from './instrument.js';
 import { N, Spectrum } from './spectrum.js';
 
 // Starts at middle C, goes up by C, E, G and A, then down. It fits keyboards from 49 keys.
@@ -119,6 +119,8 @@ export class Teacher {
       this.peak = Math.max(this.peak, peak);
       for (let b = 0; b < mag.length; b++) this.sound[b] += (mag[b] - this.sound[b]) / this.frames;
       if (passed > (this.#chord ? 0.7 : 0.5)) {
+        // A knock, a voice or a rustle is not a try at the chord or the soft note: keep waiting, without a word
+        if ((this.#chord || this.task.soft) && !this.#played()) { this.recent = []; this.#go('play'); return; }
         this.problem = this.#chord ? this.#hearChord() : this.#hearNote();
         if (!this.problem && !this.task.soft) this.heard.push({ midis: this.task.midis, tape: [...this.tape] });
         this.tries++;
@@ -150,6 +152,18 @@ export class Teacher {
     if (note.problem) return note;
     this.notes.push({ ...note, peak: this.peak });
     return null;
+  }
+
+  /** Were the asked keys played: mostly on their overtones, and for a chord about as loud as the single notes? */
+  #played() {
+    const peaks = this.notes.map((n) => n.peak).sort((a, b) => a - b), usual = peaks[peaks.length >> 1] ?? 0;
+    if (this.#chord && this.peak < usual * 0.2) return false;
+    const clean = this.sound.map((x, b) => (b < 4 ? 0 : Math.max(0, x - Math.max(this.noise[b], this.before[b] * 0.7))));
+    // On the overtones as this piano has them, so electric pianos with odd overtones count too
+    const profile = this.result(), a4 = profile?.a4 ?? 440, sound = soundOf(profile?.notes), on = tonality(clean, this.task.midis, this.sr, a4, sound);
+    // Noise lies just as much between the keys, a quarter tone off, as on them
+    const off = Math.max(...[-1, 1].map((q) => tonality(clean, this.task.midis, this.sr, a4 * 2 ** (q / 24), sound)));
+    return this.#chord ? on > 0.4 && on > off * 1.25 : on > 0.5 && on > off * 1.15;
   }
 
   /** Would the app hear this chord with what it has learned? If not, see whether being more lenient helps. */

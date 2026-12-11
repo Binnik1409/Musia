@@ -60,6 +60,21 @@ export function soundOf(notes) {
   };
 }
 
+/** How much of a sound lies on the overtones of any of these keys, from 0 to 1: noise is low, notes are high. */
+export function tonality(mag, midis, sr, a4 = 440, sound = soundOf()) {
+  let total = 0, on = 0;
+  const near = new Uint8Array(mag.length);
+  for (const m of midis) {
+    for (const { f } of sound(m, a4)) {
+      if (f > MAX_HZ) break;
+      const c = (f * N) / sr, r = Math.max(1.5, c * 0.015);
+      for (let b = Math.max(0, Math.ceil(c - r)); b <= Math.min(mag.length - 1, c + r); b++) near[b] = 1;
+    }
+  }
+  for (let b = 0; b < mag.length; b++) { const e = mag[b] * mag[b]; total += e; if (near[b]) on += e; }
+  return total ? on / total : 0;
+}
+
 /**
  * Measure one recorded note, or say why it can't be the one we asked for: { problem, by }, where by
  * is how many keys too high it was, if that is clear. tune is how many cents the whole
