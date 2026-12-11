@@ -124,12 +124,18 @@ export function measure(mag, midi, sr, tune = null, trust = false) {
       if (fitOf(best + up) > fitOf(best) * CLIMB) { best += up; moved = true; break; }
     }
   }
-  // The tuning trusts the player: through a phone the octave of a key is often unclear, so an octave (or a
-  // twelfth, or two octaves) away counts as the key asked for. Another key is named only when it clearly explains
-  // the sound better, and once trust is given (after a few tries) not at all
+  // After a few tries the tuning trusts the player and takes any clear note as the key asked for, except one an
+  // octave (or a twelfth, or two octaves) away: learning that as this key would spoil the whole tuning
   const octave = [12, 19, 24, 28].includes(Math.abs(best - midi));
-  if (!trust && best !== midi && !octave && fitOf(best) >= 0.45 && fitOf(best) > own * 1.5) return { problem: 'other', by: best - midi };
-  if (own < (trust ? 0.15 : 0.3)) return { problem: 'unclear' };
+  if (best !== midi && fitOf(best) >= 0.45 && (octave || !trust)) return { problem: 'other', by: best - midi };
+  if ((best !== midi && !trust) || own < (trust ? 0.15 : 0.45)) return { problem: 'unclear' };
+  // A key whose own pitch is the 2nd or 3rd overtone leaves the ones in between empty; an octave too low fills the gaps.
+  // Through a phone, low keys can have almost nothing on their own pitch and the odd overtones, so only refuse
+  // when those are really empty
+  const odd = fitAs(midi, first, 2, 1), between = fitAs(midi, first, 3, 1) + fitAs(midi, first, 3, 2);
+  if (odd < 0.003 * own) return { problem: 'other', by: 12 };
+  if (between < 0.003 * own) return { problem: 'other', by: 19 };
+  if (fitAs(midi, first, 1, 0.5) > 0.3 * own) return { problem: 'other', by: -12 };
 
   let f0 = freqOf(midi, a4), stiff = first, found, loudest;
   for (const wide of [0.015, 0.006]) { // find the overtones roughly, then again from the better pitch

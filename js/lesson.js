@@ -4,11 +4,12 @@ import { measure, soundOf, tonality } from './instrument.js';
 import { N, Spectrum } from './spectrum.js';
 
 // Starts at middle C, goes up by C, E, G and A, then down. It fits keyboards from 49 keys.
-// from: the key the player can count from
+// from: the key the player can count from. anchor: back to a key already learned, checked against what it sounded
+// like, so that the way down can't start in the wrong octave
 export const LESSON = [
   { midis: [60] }, { midis: [64], from: 60 }, { midis: [67], from: 64 }, { midis: [69], from: 67 }, { midis: [72], from: 69 },
   { midis: [76], from: 72 }, { midis: [79], from: 76 }, { midis: [81], from: 79 }, { midis: [84], from: 81 },
-  { midis: [57], from: 60, back: true }, { midis: [52], from: 57 }, { midis: [48], from: 52 }, { midis: [45], from: 48 },
+  { midis: [60], back: true, anchor: true }, { midis: [57], from: 60 }, { midis: [52], from: 57 }, { midis: [48], from: 52 }, { midis: [45], from: 48 },
   { midis: [40], from: 45 }, { midis: [36], from: 40 },
   { midis: [60], soft: true },
   { midis: [60, 64, 67] }, { midis: [55, 59, 62] }, { midis: [57, 60, 64] }, { midis: [60, 64, 67, 72] }, { midis: [48, 60, 64, 67] },
@@ -142,6 +143,7 @@ export class Teacher {
     const { sound, noise, before, task } = this;
     // Take away the room and whatever was still ringing from the note before
     for (let b = 0; b < sound.length; b++) sound[b] = b < 4 ? 0 : Math.max(0, sound[b] - Math.max(noise[b], before[b] * 0.7));
+    if (task.anchor) return this.#sameAs(task.midis[0]);
     // After two refusals, trust the player: they know which key they pressed
     const note = measure(sound, task.midis[0], this.sr, this.notes.length ? this.#tune() : null, this.tries >= 2);
     if (task.soft) {
@@ -152,6 +154,40 @@ export class Teacher {
     if (note.problem) return note;
     this.notes.push({ ...note, peak: this.peak });
     return null;
+  }
+
+  /**
+   * Which of the keys learned so far sounds most like what was just played? With this piano's own sound,
+   * middle C and the C's above it are easy to tell apart, which the overtones alone can't do.
+   */
+  #sameAs(midi) {
+    const { sound } = this, profile = this.result();
+    if (!profile) return null;
+    const of = soundOf(profile.notes), bin = (f) => Math.round((f * N) / this.sr);
+    const keys = [...new Set(this.notes.map((n) => n.midi))].filter((m) => (m - midi) % 12 === 0);
+    if (!keys.includes(midi)) return null;
+    // Every overtone of every candidate: how strong it is now
+    const bins = new Set();
+    const parts = new Map(keys.map((m) => [m, of(m, profile.a4).filter((p) => bin(p.f) < sound.length - 2)]));
+    for (const ps of parts.values()) for (const p of ps) bins.add(bin(p.f));
+    const at = (b) => Math.max(sound[b - 1] ?? 0, sound[b], sound[b + 1] ?? 0);
+    const heard = new Map([...bins].map((b) => [b, at(b)]));
+    let total = 0;
+    for (const v of heard.values()) total += v * v;
+    if (!total) return { problem: 'unclear' };
+    let best = midi, least = Infinity;
+    for (const [m, ps] of parts) {
+      // The best fit of this key's sound, at any loudness: what is left over is what it can't explain
+      const want = new Map();
+      for (const p of ps) want.set(bin(p.f), (want.get(bin(p.f)) ?? 0) + p.amp);
+      let pp = 0, ph = 0;
+      for (const [b, a] of want) { pp += a * a; ph += a * heard.get(b); }
+      const k = pp ? Math.max(0, ph / pp) : 0;
+      let left = 0;
+      for (const [b, v] of heard) left += (v - k * (want.get(b) ?? 0)) ** 2;
+      if (left < least) { least = left; best = m; }
+    }
+    return best === midi ? null : { problem: 'other', by: best - midi };
   }
 
   /** Were the asked keys played: mostly on their overtones, and for a chord about as loud as the single notes? */

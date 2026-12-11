@@ -1732,7 +1732,8 @@ const isBlack = (m) => [1, 3, 6, 8, 10].includes(m % 12);
 const count = (n, word) => `${['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven'][n] ?? n} ${word}${n === 1 ? '' : 's'}`;
 
 /** How to find the keys, for someone who doesn't know their names. */
-function directions({ midis, from, soft, back }) {
+function directions({ midis, from, soft, back, anchor }) {
+  if (anchor) return ['Back to the middle', 'Play the key you started with again: find the two black keys closest to the middle of your keyboard, and press the white key just to the left of them.'];
   if (soft) return ['Now very softly', 'Play the blue key in the middle again, as softly as you ever would.'];
   if (midis.length > 3 && Math.max(...midis) - Math.min(...midis) <= 12) return ['Four keys at once', 'Press the four blue keys together and hold them. Use both hands if that is easier.'];
   if (midis.length > 3) return ['Both hands together', 'Left hand: the blue key on the left. Right hand: the three on the right. Press all four at once and hold them.'];
@@ -1742,11 +1743,12 @@ function directions({ midis, from, soft, back }) {
   for (let m = Math.min(from, midis[0]); m < Math.max(from, midis[0]); m++) if (!isBlack(m)) steps++;
   return [back ? 'Back to the middle' : 'Play the blue key', `${back ? 'The green key is the one you started with. From there' : 'From the green key'}, go ${count(steps, 'white key')} to the ${midis[0] > from ? 'right' : 'left'}. Hold it for a second.`];
 }
-function whatWentWrong({ problem, by }, asked) {
+function whatWentWrong({ problem, by }, asked, anchor = false) {
   if (problem === 'faint') return 'Musia hasn’t heard a key yet. Play it a little firmer and hold it, or put the phone closer to the keyboard’s speakers. The bar under the keys should jump when you play.';
   if (problem === 'chord') return 'Musia didn’t hear all of them. Press the blue keys at the same time, and a little firmer.';
   if (problem === 'unclear' || !by) return 'That wasn’t clear. Play only the blue key, and hold it for a second.';
   const side = by > 0 ? 'right' : 'left', heard = ` (Musia heard ${midiName(asked + by)}.)`;
+  if (anchor) return `That was the same kind of key, but ${Math.abs(by) / 12 === 1 ? 'one' : 'two'} further to the ${side}. Go back to the middle of the keyboard: the white key just left of the two black keys nearest the middle.${heard}`;
   if (Math.abs(by) === 12) return `Nearly: that was the same kind of key, but too far to the ${side}. Try the next one like it to the ${by > 0 ? 'left' : 'right'}.${heard}`;
   return `That was too far to the ${side}. Look at the picture and try the blue key.${heard}`;
 }
@@ -1771,8 +1773,8 @@ function showLesson(problem = '') {
     const { task } = lesson, [title, text] = directions(task);
     if (state === 'hold') put('Listening', 'Keep holding.');
     else if (state === 'release') put(lesson.problem ? 'Not quite' : 'Got it', 'Let go.');
-    else put(lesson.problem ? 'Try once more' : title, lesson.problem ? whatWentWrong(lesson.problem, task.midis[0]) : text);
-    $('teach-skip').textContent = task.midis.length > 1 || task.soft ? 'Skip this' : 'My keyboard doesn’t have this key';
+    else put(lesson.problem ? 'Try once more' : title, lesson.problem ? whatWentWrong(lesson.problem, task.midis[0], task.anchor) : text);
+    $('teach-skip').textContent = task.midis.length > 1 || task.soft || task.anchor ? 'Skip this' : 'My keyboard doesn’t have this key';
     $('teach-steps').replaceChildren(...LESSON.map((_, i) => el('i', i < lesson.index || (i === lesson.index && state === 'release' && !lesson.problem) ? 'done' : i === lesson.index ? 'now' : '')));
     $('teach-steps').setAttribute('aria-label', `Step ${lesson.index + 1} of ${LESSON.length}`);
     $('teach-keys').setAttribute('aria-label', `Keyboard with ${task.midis.map((m) => midiName(m)).join(', ')} marked`);

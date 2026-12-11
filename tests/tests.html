@@ -232,7 +232,7 @@ await test('odd rhythms can still be written down', () => {
 await test('learns a keyboard sound from every single note of the lesson', () => {
   for (const [name, a4] of [['Grand piano', 440], ['Electric piano (FM)', 443]]) {
     const { result, learned, state } = teach(studio(name, 48000, 5, { a4 }), 48000);
-    eq(learned, LESSON.filter((s) => s.midis.length === 1 && !s.soft).length, name);
+    eq(learned, LESSON.filter((s) => s.midis.length === 1 && !s.soft && !s.anchor).length, name);
     eq(state, 'done', name);
     if (Math.abs(result.a4 - a4) > 0.6) throw new Error(`${name}: tuning ${result.a4}, expected ${a4}`);
     if (Math.max(...result.notes.map((n) => Math.abs(n.cents))) > 6) throw new Error(`${name}: notes out of tune`);
