@@ -5,7 +5,7 @@ name: Read sheet music
 on:
   workflow_dispatch:
   push:
-    branches: [claude/project-thread-7vanml]
+    branches: [claude/project-thread-ps6q2n]
     paths: [tools/read-sheet/**, .github/workflows/read-sheet.yml]
 permissions:
   contents: read
@@ -36,6 +36,8 @@ jobs:
           echo "AUDIVERIS=$HOME/audiveris/root/opt/audiveris/bin/Audiveris" >> "$GITHUB_ENV"
           "$HOME/audiveris/root/opt/audiveris/bin/Audiveris" -batch -version || true
           cd tools/read-sheet && npm install --no-audit --no-fund --silent
+          # For enlarging scans that were saved too small (sharpen.py)
+          pip install -q --break-system-packages pymupdf pillow
       - name: Try it on public-domain music
         if: github.event_name == 'push'
         timeout-minutes: 30
@@ -46,7 +48,6 @@ jobs:
           mkdir -p /tmp/try && cd /tmp/try
           curl -sSfL -o clean.pdf https://www.mutopiaproject.org/ftp/BachJS/BWV772/bach-invention-01/bach-invention-01-a4.pdf
           # The same page as a slightly crooked, blurry phone photo, about as large as Musia sends one
-          pip install -q --break-system-packages pymupdf pillow
           python3 - <<'PY'
           import fitz
           from PIL import Image, ImageFilter
@@ -54,8 +55,11 @@ jobs:
           img = Image.frombytes('RGB', (pix.width, pix.height), pix.samples)
           img = img.rotate(1.5, expand=True, fillcolor='white').filter(ImageFilter.GaussianBlur(1))
           img.save('photo.pdf', 'PDF', resolution=250, quality=80)
+          # The same page scanned far too small, as some downloaded PDFs are (sharpen.py enlarges it)
+          pix = fitz.open('clean.pdf')[0].get_pixmap(dpi=64, colorspace=fitz.csGRAY)
+          Image.frombytes('L', (pix.width, pix.height), pix.samples).save('small.pdf', 'PDF', resolution=64)
           PY
-          for f in photo.pdf clean.pdf; do echo "== $f"; timeout 1000 node "$GITHUB_WORKSPACE/tools/read-sheet/worker.mjs" "/tmp/try/$f" | grep -v '^INFO' | tail -40; done
+          for f in small.pdf photo.pdf clean.pdf; do echo "== $f"; timeout 1000 node "$GITHUB_WORKSPACE/tools/read-sheet/worker.mjs" "/tmp/try/$f" | grep -v '^INFO' | tail -40; done
       - name: Read the waiting uploads
         if: github.event_name == 'workflow_dispatch'
         run: node tools/read-sheet/worker.mjs

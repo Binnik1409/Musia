@@ -8,16 +8,18 @@
 import { spawn } from 'node:child_process';
 import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { toScore } from './to-score.mjs';
 
 const AUDIVERIS = process.env.AUDIVERIS ?? '/opt/audiveris/bin/Audiveris';
 const SERVER = 'https://wobczsglvewwnrkbucmw.supabase.co/functions/v1/read-sheet';
 const MINUTES = 15; // the longest one upload may take
+const HERE = dirname(fileURLToPath(import.meta.url));
 
-function run(cmd, args, minutes) {
+function run(cmd, args, minutes, quiet = !process.env.SHOW_LOG) {
   return new Promise((done) => {
-    const p = spawn(cmd, args, { stdio: ['ignore', process.env.SHOW_LOG ? 'inherit' : 'ignore', process.env.SHOW_LOG ? 'inherit' : 'ignore'], env: { ...process.env, JAVA_TOOL_OPTIONS: '-Djava.awt.headless=true -Xmx5g' } });
+    const p = spawn(cmd, args, { stdio: ['ignore', quiet ? 'ignore' : 'inherit', quiet ? 'ignore' : 'inherit'], env: { ...process.env, JAVA_TOOL_OPTIONS: '-Djava.awt.headless=true -Xmx5g' } });
     const t = setTimeout(() => p.kill('SIGKILL'), minutes * 60000);
     p.on('exit', (code) => { clearTimeout(t); done(code); });
     p.on('error', () => { clearTimeout(t); done(-1); });
@@ -25,7 +27,7 @@ function run(cmd, args, minutes) {
 }
 
 async function* files(dir) {
-  for (const e of await readdir(dir, { withFileTypes: true })) {
+  for (const e of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
     if (e.isDirectory()) yield* files(join(dir, e.name));
     else yield join(dir, e.name);
   }
@@ -36,10 +38,14 @@ export async function read(pdf) {
   const out = await mkdtemp(join(tmpdir(), 'out-'));
   try {
     const started = Date.now();
-    const code = await run(AUDIVERIS, ['-batch', '-transcribe', '-export', '-output', out, '--', pdf], MINUTES);
+    // Scans saved too small are enlarged first, or Audiveris misses notes and whole bars
+    const sharp = join(out, 'sharp.pdf');
+    await run('python3', ['-I', join(HERE, 'sharpen.py'), pdf, sharp], 3, true);
+    const page = await stat(sharp).then(() => sharp, () => pdf);
+    const code = await run(AUDIVERIS, ['-batch', '-transcribe', '-export', '-output', join(out, 'read'), '--', page], MINUTES);
     const seconds = Math.round((Date.now() - started) / 1000);
     let best = null;
-    for await (const f of files(out)) {
+    for await (const f of files(join(out, 'read'))) {
       if (!/\.mxl$/i.test(f)) continue;
       try {
         const s = await toScore(f);

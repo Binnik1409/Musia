@@ -706,7 +706,6 @@ $('file').onchange = async (e) => {
       let data;
       try { data = await picturesToPdf(files); } finally { $('reading').close(); }
       if (data.byteLength > 10 * 1024 * 1024) throw new Error('These pictures are too large together. Upload fewer pages at a time.');
-      toast(`Musia shows ${files.length > 1 ? 'these pictures' : 'this picture'} as sheet music, but can’t read notes from pictures, so it doesn’t listen along.`, 6000);
       return openAdd({ file: files.length > 1 ? `${f.name} and ${files.length - 1} more` : f.name, score: null, data, name: f.name });
     }
     if (files.length > 1) toast('Only the first file is added. Several files at once work for pictures, as the pages of one piece.', 5000);
@@ -725,7 +724,7 @@ function openAdd({ it = null, file = '', score: sc = null, data = null, name = f
   let sound = it ? soundFor(it.id, null) : sc?.sound ?? 'grand';
   const hearIt = async () => (it ? scoreFor(it) : sc);
   $('add-title').textContent = it ? 'Edit music' : 'Add music';
-  $('add-file').textContent = it ? '' : file;
+  $('add-file').textContent = it ? '' : !sc && data ? `${file}. Musia reads the notes from these pages after you save, which takes a few minutes. Until then you can look at the pages.` : file;
   $('add-file').hidden = !!it;
   $('add-name').value = it?.title ?? (sc?.title && !/^(untitled|score|title)$/i.test(sc.title) ? sc.title : fromFile);
   $('add-author').value = it?.composer ?? sc?.composer ?? '';
