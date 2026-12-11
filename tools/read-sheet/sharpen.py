@@ -8,7 +8,7 @@ sharp, or drawn rather than scanned, are kept as they are.
   python3 sharpen.py in.pdf out.pdf    writes out.pdf and prints "sharpened N" when it changed pages
 """
 import sys
-import pymupdf as fitz
+import pymupdf as fitz  # pip install pymupdf pillow
 from PIL import Image
 
 WANTED = 300  # dots per inch Audiveris reads best

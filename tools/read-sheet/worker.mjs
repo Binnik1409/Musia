@@ -40,7 +40,7 @@ export async function read(pdf) {
     const started = Date.now();
     // Scans saved too small are enlarged first, or Audiveris misses notes and whole bars
     const sharp = join(out, 'sharp.pdf');
-    await run('python3', ['-I', join(HERE, 'sharpen.py'), pdf, sharp], 3, true);
+    await run('python3', [join(HERE, 'sharpen.py'), pdf, sharp], 3);
     const page = await stat(sharp).then(() => sharp, () => pdf);
     const code = await run(AUDIVERIS, ['-batch', '-transcribe', '-export', '-output', join(out, 'read'), '--', page], MINUTES);
     const seconds = Math.round((Date.now() - started) / 1000);
