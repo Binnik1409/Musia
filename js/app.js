@@ -731,12 +731,15 @@ function orderPages(first) {
     $('pages-go').disabled = !pages.length;
     $('pages-list').replaceChildren(...pages.map((pg, i) => {
       const li = el('li');
-      const pic = el('div', 'pic');
+      const pic = el('button', 'pic');
+      pic.type = 'button';
+      pic.setAttribute('aria-label', `See page ${i + 1} full size`);
+      pic.onclick = () => viewPage(i);
       const img = el('img');
       img.alt = `Page ${i + 1}`;
       img.src = pg.url;
       img.onerror = () => img.replaceWith(el('small', '', pg.file.name)); // e.g. HEIC outside Safari
-      pic.append(img, el('span', '', String(i + 1)));
+      pic.append(img);
       const acts = el('div', 'acts');
       const act = (label, d, on, off = false) => {
         const b = el('button');
@@ -753,9 +756,33 @@ function orderPages(first) {
         act(`Remove page ${i + 1}`, 'M6 6l12 12M18 6L6 18', () => { URL.revokeObjectURL(pg.url); pages.splice(i, 1); draw(); }),
         act(`Move page ${i + 1} later`, 'M9 5l7 7-7 7', () => move(i + 1), i === pages.length - 1),
       );
-      li.append(pic, acts);
+      li.append(pic, el('div', 'num', `Page ${i + 1}`), acts);
       return li;
     }));
+  };
+  // One page full size, to check its number in the corner. Tap to zoom in.
+  let viewing = 0;
+  const viewPage = (i) => {
+    viewing = i;
+    $('pv-title').textContent = `Page ${i + 1} of ${pages.length}`;
+    $('pv-img').src = pages[i].url;
+    $('pv-img').alt = `Page ${i + 1}`;
+    $('pv-back').disabled = i === 0;
+    $('pv-next').disabled = i === pages.length - 1;
+    $('pv-scroll').classList.remove('zoom');
+    $('page-view').querySelector('.pv-hint').textContent = 'Tap the page to zoom in';
+    $('pv-scroll').scrollTo(0, 0);
+    if (!$('page-view').open) $('page-view').showModal();
+  };
+  $('pv-back').onclick = () => viewPage(viewing - 1);
+  $('pv-next').onclick = () => viewPage(viewing + 1);
+  $('pv-close').onclick = () => $('page-view').close();
+  $('pv-img').onclick = (e) => {
+    const sc = $('pv-scroll'), r = e.target.getBoundingClientRect();
+    const fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height; // zoom in where tapped
+    sc.classList.toggle('zoom');
+    $('page-view').querySelector('.pv-hint').textContent = sc.classList.contains('zoom') ? 'Tap again to see the whole page' : 'Tap the page to zoom in';
+    if (sc.classList.contains('zoom')) sc.scrollTo(fx * sc.scrollWidth - sc.clientWidth / 2, fy * sc.scrollHeight - sc.clientHeight / 2);
   };
   $('pages-flip').onclick = () => { pages.reverse(); draw(); };
   $('pages-more').onclick = () => $('pages-file').click();
@@ -771,6 +798,7 @@ function orderPages(first) {
     let chosen = null;
     $('pages-go').onclick = () => { chosen = pages.map((pg) => pg.file); box.close(); };
     box.addEventListener('close', () => {
+      if ($('page-view').open) $('page-view').close();
       for (const pg of pages) URL.revokeObjectURL(pg.url);
       done(chosen);
     }, { once: true });
